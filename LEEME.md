@@ -12,7 +12,9 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 ## Empresas
 
 - La primera vez, creá la cuenta con el nombre de la empresa y una contraseña. Para sumar otra: "Salir" y después "Crear cuenta para otra empresa".
-- Cada empresa tiene su propio archivo de datos y ve solamente sus animales. Los campos, potreros, colores y razas son iguales para todas.
+- Cada empresa tiene su propio archivo de datos y ve solamente sus animales. Los tipos, colores y razas son iguales para todas.
+- Cada empresa administra sus campos y potreros en "Campos". La primera que se crea ya trae Montes, Duraznito y Santa Lucía; las demás empiezan sin campos. Un potrero con animales no se puede quitar.
+- Para que entren desde otras computadoras hay que publicarlo: ver `PUBLICAR.md`.
 - Al cerrar el sistema hay que volver a entrar.
 - ¿Olvidaste la contraseña? Doble clic en `Cambiar clave.cmd`.
 - La contraseña protege la pantalla, no los archivos: quien use esta computadora puede abrir la carpeta `datos` o cambiar una contraseña.
@@ -51,7 +53,7 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 
 ## Cambiar opciones
 
-Los potreros, tipos, colores, razas y problemas están al principio de `datos.js`. Se pueden agregar opciones; no quites ni renombres una que ya esté en uso. Después, reiniciá el sistema.
+Los tipos, colores, razas y problemas están al principio de `datos.js`. Se pueden agregar opciones; no quites ni renombres una que ya esté en uso. Después, reiniciá el sistema.
 
 ## Pruebas
 

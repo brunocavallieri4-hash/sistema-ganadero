@@ -3,13 +3,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Para agregar una opción (un potrero, una raza) alcanza con sumarla acá.
+// Campos del PRD: los recibe la primera empresa que se crea. Las demás cargan los suyos.
+export const UBICACIONES_INICIALES = {
+  'Montes': ['U', 'Medio', 'Río'],
+  'Duraznito': ['Casa', 'Corrales'],
+  'Santa Lucía': ['Encierre', 'Pasto'],
+};
+
+// Para agregar una opción (por ejemplo, una raza) alcanza con sumarla acá.
 export const LISTAS = {
-  ubicaciones: {
-    'Montes': ['U', 'Medio', 'Río'],
-    'Duraznito': ['Casa', 'Corrales'],
-    'Santa Lucía': ['Encierre', 'Pasto'],
-  },
   tipos: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja', 'Ternero', 'Toro'],
   sexos: ['Hembra', 'Macho'],
   colores: ['Colorado', 'Negro', 'Pampa negro', 'Pampa colorado', 'Charolais'],
@@ -88,6 +90,12 @@ export function abrirRodeo(carpeta) {
       resuelto TEXT
     );
     CREATE INDEX IF NOT EXISTS problemas_animal ON problemas(animal_id);
+    CREATE TABLE IF NOT EXISTS potreros (
+      id INTEGER PRIMARY KEY,
+      campo TEXT NOT NULL,
+      potrero TEXT NOT NULL,
+      UNIQUE (campo, potrero)
+    );
   `);
 
   const porId = (id) => {
@@ -96,6 +104,24 @@ export function abrirRodeo(carpeta) {
     return a;
   };
   const porCaravana = (c) => db.prepare('SELECT * FROM animales WHERE caravana = ?').get(c);
+
+  const ubicaciones = () => {
+    const campos = new Map();
+    for (const { campo, potrero } of db.prepare('SELECT campo, potrero FROM potreros ORDER BY id').all()) {
+      if (!campos.has(campo)) campos.set(campo, []);
+      campos.get(campo).push(potrero);
+    }
+    return Object.fromEntries(campos);
+  };
+
+  function nombreDeLugar(valor, existentes, nombre) {
+    const v = texto(valor).replace(/\s+/g, ' ');
+    if (!v) throw new ErrorDeDatos(`Falta el nombre del ${nombre}.`);
+    if (v.length > 40) throw new ErrorDeDatos(`El nombre del ${nombre} es demasiado largo.`);
+    if (v.includes('|')) throw new ErrorDeDatos(`El nombre del ${nombre} no puede llevar el signo |.`);
+    // Si ya existe con otras mayúsculas o acentos, se usa el que está.
+    return existentes.find((e) => e.localeCompare(v, 'es', { sensitivity: 'base' }) === 0) ?? v;
+  }
 
   // Valida el animal completo. `previo` es null en un alta.
   function validar(entrada, previo) {
@@ -113,8 +139,9 @@ export function abrirRodeo(carpeta) {
     a.tipo = elegir(dato.tipo, LISTAS.tipos, 'el tipo');
     a.color = elegir(dato.color, LISTAS.colores, 'el color');
     a.raza = elegir(dato.raza, LISTAS.razas, 'la raza');
-    a.campo = elegir(dato.campo, Object.keys(LISTAS.ubicaciones), 'el campo');
-    a.potrero = elegir(dato.potrero, LISTAS.ubicaciones[a.campo], 'el potrero');
+    const lugares = ubicaciones();
+    a.campo = elegir(dato.campo, Object.keys(lugares), 'el campo');
+    a.potrero = elegir(dato.potrero, lugares[a.campo], 'el potrero');
 
     if (a.tipo === 'Ternero') {
       a.sexo = elegir(dato.sexo, LISTAS.sexos, 'el sexo');
@@ -164,6 +191,27 @@ export function abrirRodeo(carpeta) {
 
   return {
     ficha,
+    ubicaciones,
+
+    agregarPotrero({ campo, potrero }) {
+      const lugares = ubicaciones();
+      const c = nombreDeLugar(campo, Object.keys(lugares), 'campo');
+      const existentes = lugares[c] ?? [];
+      const p = nombreDeLugar(potrero, existentes, 'potrero');
+      if (existentes.includes(p)) throw new ErrorDeDatos(`El potrero ${p} ya está en ${c}.`, 409);
+      db.prepare('INSERT INTO potreros (campo, potrero) VALUES (?, ?)').run(c, p);
+      return ubicaciones();
+    },
+
+    quitarPotrero({ campo, potrero }) {
+      const c = texto(campo), p = texto(potrero);
+      const { n } = db.prepare('SELECT COUNT(*) n FROM animales WHERE campo = ? AND potrero = ?').get(c, p);
+      if (n) throw new ErrorDeDatos(`Hay ${n} ${n === 1 ? 'animal' : 'animales'} en ${c} / ${p}. Movelos antes de quitar el potrero.`, 409);
+      if (!db.prepare('DELETE FROM potreros WHERE campo = ? AND potrero = ?').run(c, p).changes) {
+        throw new ErrorDeDatos('Ese potrero ya no existe.', 404);
+      }
+      return ubicaciones();
+    },
 
     listar() {
       const activos = new Map();
@@ -230,7 +278,7 @@ export function abrirRodeo(carpeta) {
     respaldar() {
       const destino = join(carpeta, 'respaldos');
       const archivo = join(destino, `ganado-${hoy()}.db`);
-      if (existsSync(archivo) || !db.prepare('SELECT 1 FROM animales LIMIT 1').get()) return false;
+      if (existsSync(archivo) || !db.prepare('SELECT 1 FROM animales UNION ALL SELECT 1 FROM potreros LIMIT 1').get()) return false;
       mkdirSync(destino, { recursive: true });
       db.prepare('VACUUM INTO ?').run(archivo);
       const copias = readdirSync(destino).filter((n) => /^ganado-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort();

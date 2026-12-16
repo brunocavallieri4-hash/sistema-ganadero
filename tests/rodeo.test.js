@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { abrirRodeo, hoy } from '../datos.js';
+import { abrirRodeo, hoy, UBICACIONES_INICIALES } from '../datos.js';
 
 let carpeta, rodeo;
 beforeEach(() => {
   carpeta = mkdtempSync(join(tmpdir(), 'rodeo-'));
   rodeo = abrirRodeo(carpeta);
+  for (const [campo, ps] of Object.entries(UBICACIONES_INICIALES)) for (const potrero of ps) rodeo.agregarPotrero({ campo, potrero });
 });
 afterEach(() => {
   rodeo.cerrar();
@@ -90,7 +91,6 @@ test('eliminar la madre conserva al hijo', () => {
 });
 
 test('los datos sobreviven al reinicio y el respaldo se puede abrir', () => {
-  assert.equal(rodeo.respaldar(), false);
   rodeo.crear(vaca('77'));
   assert.equal(rodeo.respaldar(), true);
   assert.equal(rodeo.respaldar(), false);
@@ -98,4 +98,13 @@ test('los datos sobreviven al reinicio y el respaldo se puede abrir', () => {
   rodeo.cerrar();
   rodeo = abrirRodeo(carpeta);
   assert.equal(rodeo.listar()[0].caravana, '77');
+});
+
+test('potreros: no se repiten y no se quitan con animales adentro', () => {
+  assert.throws(() => rodeo.agregarPotrero({ campo: 'montes', potrero: 'rio' }), /ya está en Montes/);
+  assert.deepEqual(rodeo.agregarPotrero({ campo: 'MONTES', potrero: 'Loma' }).Montes, ['U', 'Medio', 'Río', 'Loma']);
+  const a = rodeo.crear(vaca('1', { potrero: 'Loma' }));
+  assert.throws(() => rodeo.quitarPotrero({ campo: 'Montes', potrero: 'Loma' }), /Hay 1 animal/);
+  rodeo.editar(a.id, { potrero: 'U' });
+  assert.ok(!rodeo.quitarPotrero({ campo: 'Montes', potrero: 'Loma' }).Montes.includes('Loma'));
 });

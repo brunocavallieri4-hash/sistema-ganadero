@@ -147,8 +147,8 @@ dialog::backdrop { background: rgb(27 36 48 / .6); }
 @media (max-width: 560px) {
   #buscador { flex-basis: 100%; order: 3; }
   .barra { gap: 10px; }
-  .barra nav a { padding: 9px 8px; }
-  #empresa { max-width: 90px; }
+  .barra nav { order: 2; }
+  .cuenta { width: 100%; justify-content: space-between; }
   .filtros { grid-template-columns: 1fr 1fr; }
   .total strong { font-size: 3.6rem; }
   dl div { grid-template-columns: 105px 1fr; }

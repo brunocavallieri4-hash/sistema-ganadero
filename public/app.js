@@ -83,7 +83,15 @@ const cajaError = '<p class="error" role="alert" hidden></p>';
 
 /* ---------- Stock ---------- */
 
+const faltanCampos = () => {
+  if (Object.keys(listas.ubicaciones).length) return false;
+  vista.innerHTML = `<h1>Stock</h1><div class="vacio"><p>Para empezar, cargá los campos y potreros de tu empresa.</p>
+    <a class="boton principal" href="#/campos">Cargar campos</a></div>`;
+  return true;
+};
+
 async function verStock() {
+  if (faltanCampos()) return;
   const todos = await api('animales');
   if (!todos.length) {
     vista.innerHTML = `<h1>Stock</h1>
@@ -305,6 +313,7 @@ function pintarFicha(a) {
 /* ---------- Alta y edición ---------- */
 
 async function verFormulario(id, caravana = '') {
+  if (faltanCampos()) return;
   const [a, todos] = await Promise.all([id ? api(`animales/${id}`) : null, api('animales')]);
   const v = a ?? { ...ultimaCarga, caravana };
   const madres = todos.filter((m) => ['Vaca', 'Vaca vieja'].includes(m.tipo) && m.id !== a?.id);
@@ -365,9 +374,43 @@ async function verFormulario(id, caravana = '') {
   if (!a) $('#caravana').focus();
 }
 
+/* ---------- Campos ---------- */
+
+function verCampos(aviso = '', campo = '') {
+  const campos = Object.entries(listas.ubicaciones);
+  vista.innerHTML = `
+    <h1>Campos y potreros</h1>
+    <form class="seccion" style="max-width:760px">
+      <div class="linea-form">
+        <div class="campo"><label for="c-campo">Campo</label><input id="c-campo" name="campo" list="campos" value="${esc(campo)}" required maxlength="40" autocomplete="off">
+          <datalist id="campos">${campos.map(([c]) => `<option value="${esc(c)}">`).join('')}</datalist></div>
+        <div class="campo"><label for="c-potrero">Potrero</label><input id="c-potrero" name="potrero" required maxlength="40" autocomplete="off"></div>
+        <button class="principal">Agregar</button>
+      </div>${cajaError}
+    </form>
+    <p class="error" id="error-quitar" role="alert" ${aviso ? '' : 'hidden'}>${esc(aviso)}</p>
+    <div class="resumenes">${campos.map(([c, potreros]) => `<section class="seccion"><h2>${esc(c)}</h2>
+      <ul class="lista">${potreros.map((p) => `<li>${esc(p)}<button class="enlace" data-campo="${esc(c)}" data-potrero="${esc(p)}" aria-label="Quitar ${esc(c)} / ${esc(p)}">Quitar</button></li>`).join('')}</ul></section>`).join('')}</div>`;
+  alEnviar($('form', vista), async (f) => {
+    listas.ubicaciones = await api('potreros', 'POST', Object.fromEntries(f));
+    avisar(`${f.get('campo')} / ${f.get('potrero')} agregado`);
+    verCampos('', f.get('campo'));
+    $('#c-potrero').focus();
+  });
+  vista.querySelectorAll('[data-potrero]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        listas.ubicaciones = await api('potreros', 'DELETE', { campo: b.dataset.campo, potrero: b.dataset.potrero });
+        verCampos();
+        avisar('Potrero quitado');
+      } catch (e) { verCampos(e.message); }
+    };
+  });
+}
+
 /* ---------- Ingreso ---------- */
 
-function verIngreso(crear, hayEmpresas) {
+function verIngreso(crear, hayEmpresas, pideCodigo) {
   document.title = crear ? 'Crear empresa' : 'Entrar';
   vista.innerHTML = `
     <div class="ingreso">
@@ -378,13 +421,14 @@ function verIngreso(crear, hayEmpresas) {
           <input id="clave" name="clave" type="password" required maxlength="200" ${crear ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>
           ${crear ? '<small>Mínimo 8 caracteres.</small>' : ''}</div>
         ${crear ? '<div class="campo"><label for="repetida">Repetir contraseña</label><input id="repetida" type="password" required maxlength="200" autocomplete="new-password"></div>' : ''}
+        ${crear && pideCodigo ? '<div class="campo"><label for="codigo">Código de alta</label><input id="codigo" name="codigo" type="password" required maxlength="200" autocomplete="off"><small>Te lo da quien administra el sistema.</small></div>' : ''}
         ${cajaError}
         <button class="principal" style="justify-content:center">${crear ? 'Crear empresa' : 'Entrar'}</button>
       </form>
       ${hayEmpresas ? `<button class="enlace" id="cambiar">${crear ? 'Ya tengo cuenta' : 'Crear cuenta para otra empresa'}</button>`
         : '<p class="tenue">Cada empresa tiene su propio rodeo y ve solamente sus animales.</p>'}
     </div>`;
-  if (hayEmpresas) $('#cambiar').onclick = () => verIngreso(!crear, true);
+  if (hayEmpresas) $('#cambiar').onclick = () => verIngreso(!crear, true, pideCodigo);
   alEnviar($('form', vista), async (f) => {
     if (crear && f.get('clave') !== $('#repetida').value) throw new Error('Las contraseñas no coinciden.');
     await api(crear ? 'empresas' : 'sesion', 'POST', Object.fromEntries(f));
@@ -407,17 +451,18 @@ $('#salir').onclick = async () => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal' }[ruta] ?? 'Stock';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', campos: 'Campos' }[ruta] ?? 'Stock';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'stock')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
   });
   try {
-    listas ??= await api('listas');
+    listas = await api('listas');
     window.scrollTo(0, 0);
     if (ruta === 'animal') await verFicha(parametro);
     else if (ruta === 'editar') await verFormulario(parametro);
     else if (ruta === 'alta') await verFormulario(null, parametro ? decodeURIComponent(parametro) : '');
+    else if (ruta === 'campos') verCampos();
     else await verStock();
     if (!vista.contains(document.activeElement)) vista.focus({ preventScroll: true });
   } catch (e) {
@@ -464,7 +509,7 @@ async function iniciar() {
     vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p></div>`;
     return;
   }
-  if (!sesion.empresa) return verIngreso(!sesion.hayEmpresas, sesion.hayEmpresas);
+  if (!sesion.empresa) return verIngreso(!sesion.hayEmpresas, sesion.hayEmpresas, sesion.pideCodigo);
   empresa = sesion.empresa;
   $('#empresa').textContent = empresa.nombre;
   $('#empresa').title = empresa.nombre;

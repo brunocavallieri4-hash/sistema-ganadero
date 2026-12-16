@@ -65,7 +65,7 @@ function libro(hojas) {
   ]);
 }
 
-export function excelDeStock(empresa, animales) {
+export function excelDeStock(empresa, animales, ubicaciones) {
   const encabezado = (...t) => t.map((x) => celda(x, 'encabezado'));
   const encabezadoNumerico = (primero, ...t) => [celda(primero, 'encabezado'), ...t.map((x) => celda(x, 'encabezadoNumero'))];
   const contar = (lista) => [...LISTAS.tipos.map((t) => lista.filter((a) => a.tipo === t).length), lista.length];
@@ -78,7 +78,7 @@ export function excelDeStock(empresa, animales) {
     [`Al ${hoy().split('-').reverse().join('/')}: ${animales.length} ${animales.length === 1 ? 'animal' : 'animales'}`],
     [],
     encabezadoNumerico('Campo y potrero', ...LISTAS.tipos, 'Total'),
-    ...Object.entries(LISTAS.ubicaciones).flatMap(([campo, potreros]) => {
+    ...Object.entries(ubicaciones).flatMap(([campo, potreros]) => {
       const delCampo = animales.filter((a) => a.campo === campo);
       return [fuerte([campo, ...contar(delCampo)]),
         ...potreros.map((p) => [`    ${p}`, ...contar(delCampo.filter((a) => a.potrero === p))])];

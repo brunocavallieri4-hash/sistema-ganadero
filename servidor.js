@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { exec } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { abrirCuentas } from './cuentas.js';
 import { ErrorDeDatos, hoy, LISTAS } from './datos.js';
 import { excelDeStock } from './excel.js';
@@ -34,26 +34,42 @@ async function leerJson(req) {
 }
 
 const COOKIE = 'rodeo_sesion';
+const DURACION_SESION = 12 * 60 * 60 * 1000;
+const resumen = (v) => createHash('sha256').update(String(v ?? '')).digest();
 
-export function crearServidor(cuentas, estadoRespaldo = null) {
-  // En memoria: al cerrar el sistema hay que volver a entrar.
+export function crearServidor(cuentas, { estadoRespaldo = null, internet = null } = {}) {
+  // internet = { dominio, codigoAlta }: publicado con HTTPS. Sin eso, solo atiende a esta computadora.
+  // En memoria: al reiniciar el sistema hay que volver a entrar.
   const sesiones = new Map();
   const leerToken = (req) => (req.headers.cookie ?? '').split(/;\s*/)
     .find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
   const ponerCookie = (res, valor, extra = '') =>
-    res.setHeader('Set-Cookie', `${COOKIE}=${valor}; HttpOnly; SameSite=Strict; Path=/${extra}`);
+    res.setHeader('Set-Cookie', `${COOKIE}=${valor}; HttpOnly; SameSite=Strict; Path=/${internet ? '; Secure' : ''}${extra}`);
   const abrirSesion = (req, res, empresa) => {
     sesiones.delete(leerToken(req));
+    for (const [t, s] of sesiones) if (s.vence < Date.now()) sesiones.delete(t);
     const token = randomBytes(32).toString('hex');
-    sesiones.set(token, empresa);
+    sesiones.set(token, { empresa, vence: Date.now() + DURACION_SESION });
     ponerCookie(res, token);
     return { empresa };
   };
 
+  const empresaDe = (req) => {
+    const s = sesiones.get(leerToken(req));
+    return s && s.vence > Date.now() ? s.empresa : null;
+  };
+
   const publicas = {
-    'GET /api/sesion': (req) => ({ empresa: sesiones.get(leerToken(req)) ?? null, hayEmpresas: cuentas.hayEmpresas() }),
+    'GET /api/sesion': (req) => ({ empresa: empresaDe(req), hayEmpresas: cuentas.hayEmpresas(), pideCodigo: Boolean(internet) }),
     'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),
-    'POST /api/empresas': async (req, res) => abrirSesion(req, res, await cuentas.crear(await leerJson(req))),
+    'POST /api/empresas': async (req, res) => {
+      const dato = await leerJson(req);
+      // En internet, sin código cualquiera podría crear cuentas.
+      if (internet && !timingSafeEqual(resumen(dato.codigo), resumen(internet.codigoAlta))) {
+        throw new ErrorDeDatos('El código de alta no es correcto.', 403);
+      }
+      return abrirSesion(req, res, await cuentas.crear(dato));
+    },
     'DELETE /api/sesion': (req, res) => {
       sesiones.delete(leerToken(req));
       ponerCookie(res, '', '; Max-Age=0');
@@ -62,7 +78,9 @@ export function crearServidor(cuentas, estadoRespaldo = null) {
   };
 
   const rutasDe = (rodeo) => [
-    ['GET', /^\/api\/listas$/, () => LISTAS],
+    ['GET', /^\/api\/listas$/, () => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones() })],
+    ['POST', /^\/api\/potreros$/, async (_, req) => rodeo.agregarPotrero(await leerJson(req))],
+    ['DELETE', /^\/api\/potreros$/, async (_, req) => rodeo.quitarPotrero(await leerJson(req))],
     ['GET', /^\/api\/respaldo$/, () => estadoRespaldo],
     ['GET', /^\/api\/animales$/, () => rodeo.listar()],
     ['POST', /^\/api\/animales$/, async (_, req) => rodeo.crear(await leerJson(req))],
@@ -80,7 +98,13 @@ export function crearServidor(cuentas, estadoRespaldo = null) {
       res.end(JSON.stringify(dato));
     };
     try {
-      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+      if (internet) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      // La plataforma consulta esta dirección para saber si el sistema está vivo.
+      if (req.method === 'GET' && req.url === '/salud') return responder(200, { ok: true });
+      const host = req.headers.host ?? '';
+      if (internet ? host !== internet.dominio : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
         throw new ErrorDeDatos('Dirección no permitida.', 403);
       }
       const [camino, consulta] = req.url.split('?');
@@ -93,7 +117,7 @@ export function crearServidor(cuentas, estadoRespaldo = null) {
       const publica = publicas[`${req.method} ${camino}`];
       if (publica) return responder(200, await publica(req, res));
 
-      const empresa = sesiones.get(leerToken(req));
+      const empresa = empresaDe(req);
       if (!empresa) throw new ErrorDeDatos('Entrá con la cuenta de tu empresa.', 401);
       // Si en otra pestaña se entró con otra empresa, esta no debe leer ni escribir en la equivocada.
       const esperada = req.headers['x-empresa'] ?? new URLSearchParams(consulta).get('empresa');
@@ -102,7 +126,7 @@ export function crearServidor(cuentas, estadoRespaldo = null) {
 
       if (req.method === 'GET' && camino === '/api/stock.xlsx') {
         const nombre = `Stock ${empresa.nombre.replace(/[^\p{L}\p{N} .-]/gu, '').replace(/ +/g, ' ')} ${hoy()}.xlsx`;
-        const contenido = excelDeStock(empresa.nombre, rodeo.listar());
+        const contenido = excelDeStock(empresa.nombre, rodeo.listar(), rodeo.ubicaciones());
         res.writeHead(200, {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'Content-Disposition': `attachment; filename="stock.xlsx"; filename*=UTF-8''${encodeURIComponent(nombre)}`,
@@ -126,22 +150,29 @@ export function crearServidor(cuentas, estadoRespaldo = null) {
 if (import.meta.main) {
   const opcion = (nombre, defecto) =>
     process.argv.find((a) => a.startsWith(`--${nombre}=`))?.split('=').slice(1).join('=') ?? defecto;
-  const puerto = Number(opcion('puerto', 4780));
+  // Modo internet: se activa con DOMINIO (por ejemplo, mi-rodeo.up.railway.app).
+  const { DOMINIO, CODIGO_ALTA, CARPETA_DATOS, PORT } = process.env;
+  const internet = DOMINIO ? { dominio: DOMINIO, codigoAlta: CODIGO_ALTA } : null;
+  if (internet && ((CODIGO_ALTA ?? '').length < 12 || !CARPETA_DATOS)) {
+    console.error('Para publicar en internet hacen falta CODIGO_ALTA (12 caracteres o más) y CARPETA_DATOS.');
+    process.exit(1);
+  }
+  const puerto = Number(opcion('puerto', internet ? PORT || 4780 : 4780));
   const direccion = `http://localhost:${puerto}`;
   const abrir = () => {
     if (process.argv.includes('--abrir') && process.platform === 'win32') exec(`start "" "${direccion}"`);
   };
 
-  const cuentas = abrirCuentas(resolve(RAIZ, opcion('datos', 'datos')));
+  const cuentas = abrirCuentas(resolve(RAIZ, opcion('datos', internet ? CARPETA_DATOS : 'datos')));
   const respaldar = () => {
     try { cuentas.respaldar(); } catch (e) { console.error('No se pudo hacer el respaldo:', e.message); }
   };
   respaldar();
   setInterval(respaldar, 60 * 60 * 1000).unref();
 
-  // Con otra carpeta de datos (pruebas) no se sube nada a GitHub.
-  const github = opcion('datos', null) ? null : crearRespaldoGit(RAIZ, cuentas);
-  const servidor = crearServidor(cuentas, github?.estado);
+  // En internet o con otra carpeta de datos (pruebas) no se sube nada a GitHub.
+  const github = internet || opcion('datos', null) ? null : crearRespaldoGit(RAIZ, cuentas);
+  const servidor = crearServidor(cuentas, { estadoRespaldo: github?.estado, internet });
   servidor.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
       console.log(`El puerto ${puerto} ya está en uso: probablemente el sistema ya está abierto en ${direccion}`);
@@ -149,8 +180,9 @@ if (import.meta.main) {
     }
     throw e;
   });
-  // Solo esta computadora: abrirlo a la red necesita HTTPS para no exponer las contraseñas.
-  servidor.listen(puerto, '127.0.0.1', () => {
+  // Sin HTTPS se expondrían las contraseñas: fuera del modo internet, solo atiende a esta computadora.
+  servidor.listen(puerto, internet ? '0.0.0.0' : '127.0.0.1', () => {
+    if (internet) return console.log(`Sistema ganadero publicado en https://${DOMINIO}`);
     console.log(`Sistema ganadero funcionando en ${direccion}`);
     console.log('Dejá esta ventana abierta mientras lo uses. Para cerrar el sistema, cerrala.');
     abrir();

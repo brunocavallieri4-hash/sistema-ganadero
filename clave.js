@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { join } from 'node:path';
 import { abrirCuentas } from './cuentas.js';
 
-const cuentas = abrirCuentas(join(import.meta.dirname, 'datos'));
+const cuentas = abrirCuentas(process.env.CARPETA_DATOS || join(import.meta.dirname, 'datos'));
 const consola = createInterface({ input: process.stdin, output: process.stdout });
 try {
   const nombre = await consola.question('Nombre de la empresa: ');

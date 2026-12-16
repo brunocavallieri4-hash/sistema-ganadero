@@ -56,7 +56,12 @@ test('cada empresa ve solo su rodeo, aun con caravanas e ids iguales', async () 
   await a('animales', 'POST', vaca('101'));
   assert.deepEqual((await b('animales')).cuerpo, []);
   assert.equal((await b('animales/1')).estado, 404);
+  // La segunda empresa arranca sin campos y carga los suyos.
+  assert.deepEqual((await b('listas')).cuerpo.ubicaciones, {});
+  assert.equal((await b('animales', 'POST', vaca('100'))).estado, 400);
+  await b('potreros', 'POST', { campo: 'Montes', potrero: 'Río' });
   assert.equal((await b('animales', 'POST', vaca('100'))).estado, 200);
+  assert.equal(Object.keys((await a('listas')).cuerpo.ubicaciones).length, 3);
   await b('animales/1', 'DELETE');
   assert.equal((await a('animales')).cuerpo.length, 2);
 });
@@ -111,4 +116,32 @@ test('rechaza pedidos de otros sitios', async () => {
     request(`${base}sesion`, { headers: { Host: 'malo.example' } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', mal).end();
   });
   assert.equal(estado, 403);
+});
+
+test('en internet: exige dominio y código de alta, y la cookie viaja solo por HTTPS', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'internet-'));
+  const otras = abrirCuentas(dir);
+  const s = crearServidor(otras, { internet: { dominio: 'rodeo.example', codigoAlta: 'codigo-de-prueba' } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  const pedir = (path, host, dato) => new Promise((ok, mal) => {
+    const r = request({ host: '127.0.0.1', port: s.address().port, path, method: dato ? 'POST' : 'GET',
+      headers: { Host: host, 'Content-Type': 'application/json' } }, (res) => { res.resume(); ok(res); });
+    r.on('error', mal).end(dato && JSON.stringify(dato));
+  });
+  try {
+    assert.equal((await pedir('/salud', 'cualquiera')).statusCode, 200);
+    assert.equal((await pedir('/', 'localhost')).statusCode, 403);
+    assert.equal((await pedir('/', 'rodeo.example')).statusCode, 200);
+    const alta = (codigo) => pedir('/api/empresas', 'rodeo.example', { nombre: 'Nueva', clave, codigo });
+    assert.equal((await alta(undefined)).statusCode, 403);
+    assert.equal((await alta('otro')).statusCode, 403);
+    const bien = await alta('codigo-de-prueba');
+    assert.equal(bien.statusCode, 200);
+    assert.match(bien.headers['set-cookie'][0], /HttpOnly; SameSite=Strict; Path=\/; Secure/);
+  } finally {
+    s.closeAllConnections();
+    await new Promise((ok) => s.close(ok));
+    otras.cerrar();
+    rmSync(dir, { recursive: true });
+  }
 });

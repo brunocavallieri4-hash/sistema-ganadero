@@ -4,7 +4,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { abrirRodeo, copiarBase, ErrorDeDatos } from './datos.js';
+import { abrirRodeo, copiarBase, ErrorDeDatos, UBICACIONES_INICIALES } from './datos.js';
 
 const cifrar = (clave, sal) => promisify(scrypt)(clave, sal, 64);
 const MAX_INTENTOS = 5;
@@ -51,9 +51,16 @@ export function abrirCuentas(carpeta) {
       const sal = randomBytes(16);
       const cifrada = await cifrar(clave, sal);
       if (buscar(n)) throw new ErrorDeDatos('Ya hay una empresa con ese nombre.', 409);
+      const primera = ids().length === 0;
       const r = db.prepare('INSERT INTO empresas (nombre, identificador, sal, clave) VALUES (?, ?, ?, ?)')
         .run(n, identificar(n), sal, cifrada);
-      return { id: Number(r.lastInsertRowid), nombre: n };
+      const id = Number(r.lastInsertRowid);
+      if (primera) {
+        for (const [campo, potreros] of Object.entries(UBICACIONES_INICIALES)) {
+          for (const potrero of potreros) rodeoDe(id).agregarPotrero({ campo, potrero });
+        }
+      }
+      return { id, nombre: n };
     },
 
     async entrar({ nombre, clave }) {
