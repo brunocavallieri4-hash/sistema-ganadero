@@ -85,7 +85,7 @@ td.marca, th.marca { width: 44px; padding-right: 0; }
 .seleccion select, .seleccion button { color: var(--tinta); }
 .seleccion .principal { background: var(--caravana); border-color: var(--caravana); }
 .tilde { display: flex; gap: 10px; align-items: center; min-height: 44px; }
-.pesada #p-caravana, .pesada #p-kilos { font: 600 1.6rem var(--numeros); min-height: 60px; }
+.pesada #p-caravana, .pesada #p-kilos, .pesada #t-caravana, .pesada #t-meses { font: 600 1.6rem var(--numeros); min-height: 60px; }
 
 /* Controles */
 input, select, textarea, button, .boton {
@@ -171,6 +171,7 @@ a.chapa:hover { text-decoration: underline; }
 .ficha-cabecera { display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: end; }
 .ficha-cabecera > div:nth-child(2) { flex: 1 1 260px; }
 .ficha-cabecera .tipo { font: 600 1.7rem/1.2 var(--numeros); }
+.seccion > .tipo { font: 600 1.4rem/1.2 var(--numeros); }
 .ficha { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 32px 40px; align-items: start; }
 dl { margin: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: 4px; }
 dl div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--linea); }

@@ -80,6 +80,8 @@ export function crearServidor(cuentas, { estadoRespaldo = null, internet = null 
   const rutasDe = (rodeo) => [
     ['GET', /^\/api\/listas$/, () => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones(), metas: rodeo.metas() })],
     ['PUT', /^\/api\/metas$/, async (_, req) => rodeo.fijarMeta(await leerJson(req))],
+    ['POST', /^\/api\/eventos$/, async (_, req) => rodeo.registrarEvento(await leerJson(req))],
+    ['DELETE', /^\/api\/eventos\/(\d+)$/, (id) => rodeo.quitarEvento(id)],
     ['POST', /^\/api\/pases$/, async (_, req) => rodeo.pasar(await leerJson(req))],
     ['POST', /^\/api\/animales\/(\d+)\/pesajes$/, async (id, req) => rodeo.pesar(id, await leerJson(req))],
     ['DELETE', /^\/api\/pesajes\/(\d+)$/, (id) => rodeo.quitarPesaje(id)],

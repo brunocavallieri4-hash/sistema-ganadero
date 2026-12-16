@@ -264,3 +264,72 @@ test('un alta con kilos inválidos no deja el animal cargado', () => {
   assert.equal(rodeo.listar().length, 0);
   assert.equal(rodeo.crear(vaca('1', { etapa: 'Recría', kilos: '180' })).peso, 180);
 });
+
+const evento = (a, tipo, dias, extra = {}) => rodeo.registrarEvento({ ids: [a.id], tipo, fecha: haceDias(dias), ...extra });
+
+test('estado reproductivo: servicio, tacto, parto y cría, con fecha probable', () => {
+  rodeo.crear(vaca('T1', { tipo: 'Toro' }));
+  const v = rodeo.crear(vaca('1', { tipo: 'Vaquillona' }));
+  assert.equal(v.estado, 'Sin datos');
+  evento(v, 'Servicio', 280, { metodo: 'Inseminación', toro: 'T1' });
+  assert.equal(rodeo.ficha(v.id).estado, 'Servida');
+  evento(v, 'Tacto', 200, { resultado: 'Preñada' });
+  let f = rodeo.ficha(v.id);
+  assert.deepEqual([f.estado, f.parto_fecha, f.parto_desde], ['Preñada', haceDias(280 - 283), false]);
+  // Los meses que dice el tacto mandan sobre la fecha de servicio.
+  evento(v, 'Tacto', 200, { resultado: 'Preñada', meses: '3' });
+  assert.equal(rodeo.ficha(v.id).parto_fecha, haceDias(200 - (283 - 91)));
+  assert.throws(() => evento(v, 'Servicio', 100, { metodo: 'Toro' }), /figura preñada/);
+  evento(v, 'Parto', 2, { resultado: 'Cría viva' });
+  f = rodeo.ficha(v.id);
+  assert.deepEqual([f.estado, f.tipo, f.parto_fecha, f.con_cria], ['Parida', 'Vaca', null, false]);
+  assert.equal(f.eventos.at(-1).padre, 'T1 (Amarillo)');
+  // La cría se suma al parto ya registrado, no crea otro.
+  const c = rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Hembra', madre: '1', fecha_nacimiento: haceDias(1) }));
+  f = rodeo.ficha(v.id);
+  assert.deepEqual([f.eventos.filter((e) => e.tipo === 'Parto').length, f.eventos.at(-1).crias[0].caravana, f.con_cria], [1, '2', true]);
+  assert.throws(() => evento(v, 'Parto', 30, { resultado: 'Cría viva' }), /ya tiene un parto/);
+  rodeo.pasar({ ids: [c.id], etapa: 'Recría' });
+  assert.equal(rodeo.listar().find((a) => a.id === v.id).con_cria, false);
+});
+
+test('el nacimiento de un ternero y la pérdida de preñez cuentan sin cargarlos dos veces', () => {
+  const v = rodeo.crear(vaca('1'));
+  rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Macho', madre: '1', fecha_nacimiento: haceDias(300) }));
+  assert.equal(rodeo.ficha(v.id).estado, 'Parida');
+  evento(v, 'Servicio', 200, { metodo: 'Toro' });
+  evento(v, 'Tacto', 100, { resultado: 'Preñada' });
+  assert.equal(rodeo.ficha(v.id).parto_desde, true);
+  rodeo.registrarProblema(v.id, { problema: 'Pérdida de preñez', fecha: haceDias(10) });
+  assert.equal(rodeo.listar().find((a) => a.id === v.id).estado, 'Vacía');
+});
+
+test('lo cargado el mismo día queda en un orden posible', () => {
+  const v = rodeo.crear(vaca('1'));
+  evento(v, 'Servicio', 0, { metodo: 'Toro' });
+  evento(v, 'Tacto', 0, { resultado: 'Preñada' });
+  assert.equal(rodeo.ficha(v.id).estado, 'Preñada');
+  evento(v, 'Parto', 0, { resultado: 'Cría viva' });
+  assert.equal(rodeo.ficha(v.id).estado, 'Parida');
+});
+
+test('un servicio a varios saltea los que no corresponden; uno solo explica el error', () => {
+  const a = rodeo.crear(vaca('1'));
+  const b = rodeo.crear(vaca('2'));
+  const toro = rodeo.crear(vaca('T', { tipo: 'Toro' }));
+  evento(b, 'Tacto', 5, { resultado: 'Preñada' });
+  const r = rodeo.registrarEvento({ ids: [a.id, b.id, toro.id], tipo: 'Servicio', metodo: 'Toro', toro: 'T' });
+  assert.deepEqual([r.registrados, r.salteados.length], [1, 2]);
+  assert.throws(() => evento(toro, 'Tacto', 0, { resultado: 'Vacía' }), /figura como Toro/);
+  assert.throws(() => evento(a, 'Tacto', 0, {}), /Falta elegir el resultado/);
+  assert.throws(() => evento(a, 'Tacto', 0, { resultado: 'Preñada', meses: 12 }), /entre 1 y 9/);
+  assert.equal(toro.estado, 'Sin revisar');
+  evento(toro, 'Revisación', 0, { resultado: 'No apto' });
+  assert.equal(rodeo.ficha(toro.id).estado, 'No apto');
+  const e = rodeo.ficha(a.id).eventos[0];
+  assert.equal(rodeo.quitarEvento(e.id).estado, 'Sin datos');
+  // Borrar el toro no borra la historia de la vaca.
+  evento(a, 'Servicio', 0, { metodo: 'Toro', toro: 'T' });
+  rodeo.eliminar(toro.id);
+  assert.deepEqual([rodeo.ficha(a.id).estado, rodeo.ficha(a.id).eventos[0].toro], ['Servida', null]);
+});

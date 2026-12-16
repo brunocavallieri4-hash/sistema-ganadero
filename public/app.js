@@ -101,12 +101,36 @@ const promedio = (lista, clave) => {
   return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null;
 };
 
+const dentroDe = (dias) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return d.toLocaleDateString('sv-SE');
+};
+const esVientre = (a) => listas.tiposVientre.includes(a.tipo);
+const porParir = (a) => Boolean(a.parto_fecha) && a.parto_fecha <= dentroDe(30);
+const partoProbable = (a) => (!a.parto_fecha ? ''
+  : a.parto_desde ? `Desde el ${fecha(a.parto_fecha)}`
+    : a.parto_fecha < dentroDe(-15) ? `<span class="problema">Pasada: ${fecha(a.parto_fecha)}</span>` : fecha(a.parto_fecha));
+const estadoTexto = (a) => [a.estado, a.con_cria && 'con cría al pie'].filter(Boolean).join(', ');
+const tieneEstado = (a, filtro) => (filtro === '*parir' ? porParir(a) : filtro === '*cria' ? a.con_cria : a.estado === filtro);
+
+// Busca una caravana escrita a mano o elegida de la lista con su color.
+function buscarEn(lista, valor, donde) {
+  const escrito = normalizar(valor);
+  if (!escrito) throw new Error('Escribí el número de caravana.');
+  const hallados = lista.filter((a) => a.caravana === escrito || normalizar(nombrar(a)) === escrito);
+  if (!hallados.length) throw new Error(`No hay ninguna caravana ${escrito} ${donde}.`);
+  if (hallados.length > 1) throw new Error(`Hay más de una caravana ${escrito}: ${hallados.map(nombrar).join(', ')}. Elegí de la lista con su color.`);
+  return hallados[0];
+}
+
 // Lo que importa mirar en cada sistema.
 function indicadores(etapa, lista) {
   const cuantos = (...tipos) => lista.filter((a) => tipos.includes(a.tipo)).length;
   if (!conPesos(etapa)) {
-    return [['Vientres', num(cuantos('Vaca', 'Vaca vieja', 'Vaquillona', 'Vaquillona para el año siguiente'))],
-      ['Terneros', num(cuantos('Ternero'))], ['Con problemas', num(lista.filter((a) => a.problemas.length).length)]];
+    const estan = (estado) => num(lista.filter((a) => a.estado === estado).length);
+    return [['Vientres', num(cuantos(...listas.tiposVientre))], ['Preñadas', estan('Preñada')], ['Vacías', estan('Vacía')],
+      ['Por parir en 30 días', num(lista.filter(porParir).length)], ['Terneros', num(cuantos('Ternero'))]];
   }
   const peso = promedio(lista, 'peso'), ganancia = promedio(lista, 'ganancia');
   return [['Peso promedio', peso === null ? 'Sin pesar' : kilos(Math.round(peso))],
@@ -140,7 +164,7 @@ async function verInicio() {
           <h2>${esc(e)}</h2><p class="tenue">${textos[e]}</p>
           <p><span class="cantidad">${num(lista.length)}</span> ${animales(lista.length)}</p>
           <ul>${indicadores(e, lista).map(([n, v]) => `<li>${n} <strong>${v}</strong></li>`).join('')}</ul></a>
-        <div class="pie">${conPesos(e) ? `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>` : `<a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a>`}</div></section>`;
+        <div class="pie">${conPesos(e) ? `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>` : `<div class="acciones"><a class="boton" href="#/tacto">Tacto</a><a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a></div>`}</div></section>`;
     }).join('')}</div>`;
   vista.querySelectorAll('[data-alta]').forEach((l) => l.addEventListener('click', () => { etapaActual = l.dataset.alta; }));
 }
@@ -180,7 +204,7 @@ async function verStock(slug) {
     <p class="solo-impresion">${esc(empresa.nombre)}${etapa ? `, ${esc(etapa)}` : ''}, ${new Date().toLocaleDateString('es-AR')}</p>
     <div class="cabecera">
       <h1 class="total"><strong id="total"></strong> <span id="total-texto"></span></h1>
-      <div class="acciones"><button id="limpiar">Quitar filtros</button>${conPesos(etapa) ? `<a class="boton principal" href="#/pesar/${aSlug(etapa)}">Pesar</a>` : ''}<button id="imprimir">Imprimir</button><a class="boton" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
+      <div class="acciones"><button id="limpiar">Quitar filtros</button>${conPesos(etapa) ? `<a class="boton principal" href="#/pesar/${aSlug(etapa)}">Pesar</a>` : etapa ? '<a class="boton principal" href="#/tacto">Tacto</a>' : ''}<button id="imprimir">Imprimir</button><a class="boton" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
     </div>
     ${etapa ? `<div class="indicadores"><dl>${indicadores(etapa, todos).map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>
       ${conPesos(etapa) ? `<form id="meta"><div class="campo"><label for="m-kilos">${etapa === 'Recría' ? 'Kilos para pasar a engorde' : 'Kilos para vender'}</label>
@@ -189,11 +213,16 @@ async function verStock(slug) {
       ${select('ubicacion', 'Ubicación', ubicaciones)}
       ${select('color_caravana', 'Caravana', opciones(listas.coloresCaravana, null, 'Todas'))}
       ${select('tipo', 'Tipo', opciones(listas.tipos, null, 'Todos'))}
+      ${etapa === 'Reproducción' ? select('estado', 'Estado', `<option value="">Todos</option><option value="*parir">Por parir en 30 días</option><option value="*cria">Con cría al pie</option><optgroup label="Vientres">${opciones(listas.estadosVientre)}</optgroup><optgroup label="Toros">${opciones(listas.estadosToro)}</optgroup>`) : ''}
       ${select('color', 'Color', opciones(listas.colores, null, 'Todos'))}
       ${select('raza', 'Raza', opciones(listas.razas, null, 'Todas'))}
       ${select('problema', 'Problemas', `<option value="">Todos los animales</option><option value="*">Con algún problema</option>${opciones(listas.problemas)}`)}
     </div>
-    <div id="resultado" class="seccion" style="gap:28px"></div>`;
+    <div id="resultado" class="seccion" style="gap:28px"></div>
+    <dialog id="dlg-servicio" aria-labelledby="servicio-titulo"><form class="seccion" style="gap:16px">
+      <h2 id="servicio-titulo"></h2>${camposServicio(rodeo)}
+      <div class="campo"><label for="s-fecha">Fecha</label><input id="s-fecha" name="fecha" type="date" value="${dentroDe(0)}" max="${dentroDe(0)}" required><small>Con toro a campo, el día que entró al lote.</small></div>
+      ${cajaError}<div class="acciones"><button class="principal">Registrar servicio</button><button type="button" id="servicio-no">Cancelar</button></div></form></dialog>`;
 
   const marcados = new Set();
   let lista = [];
@@ -206,6 +235,7 @@ async function verStock(slug) {
       (!campo || a.campo === campo) && (!potrero || a.potrero === potrero) &&
       (!filtros.color_caravana || a.color_caravana === filtros.color_caravana) &&
       (!filtros.tipo || a.tipo === filtros.tipo) &&
+      (!filtros.estado || tieneEstado(a, filtros.estado)) &&
       (!filtros.color || a.color === filtros.color) &&
       (!filtros.raza || a.raza === filtros.raza) &&
       (!filtros.problema || (filtros.problema === '*' ? a.problemas.length : a.problemas.includes(filtros.problema))));
@@ -233,7 +263,17 @@ async function verStock(slug) {
     $('#marcar-todos').indeterminate = marcados.size > 0 && marcados.size < lista.length;
     const hayTerneros = lista.some((a) => marcados.has(a.id) && a.tipo === 'Ternero');
     $('#c-tipo-pase').hidden = !hayTerneros || $('#pase-etapa').value === 'Reproducción';
+    $('#dar-servicio').hidden = etapa !== 'Reproducción' || !vientresMarcados().length;
   };
+  const vientresMarcados = () => lista.filter((a) => marcados.has(a.id) && esVientre(a));
+  const servicio = $('#dlg-servicio');
+  $('#servicio-no').onclick = () => servicio.close();
+  alEnviar($('form', servicio), async (f) => {
+    const { registrados, salteados } = await api('eventos', 'POST', { ids: vientresMarcados().map((a) => a.id), tipo: 'Servicio', ...Object.fromEntries(f) });
+    servicio.close();
+    await verStock(slug);
+    avisar(`Servicio registrado en ${num(registrados)} ${animales(registrados)}${salteados.length ? `. ${num(salteados.length)} sin registrar: ${salteados[0]}` : ''}`);
+  });
   $('#resultado').addEventListener('change', (ev) => {
     if (ev.target.id === 'marcar-todos') {
       marcados.clear();
@@ -268,6 +308,13 @@ async function verStock(slug) {
     });
   }
   $('#resultado').onclick = (ev) => {
+    if (ev.target.id === 'dar-servicio') {
+      const n = vientresMarcados().length;
+      $('#servicio-titulo').textContent = `Servicio para ${num(n)} ${n === 1 ? 'vientre' : 'vientres'}`;
+      $('.error', servicio).hidden = true;
+      servicio.showModal();
+      return;
+    }
     const b = ev.target.closest('[data-ubicacion]');
     if (b) {
       filtros.ubicacion = b.dataset.ubicacion;
@@ -278,7 +325,13 @@ async function verStock(slug) {
   pintar();
 }
 
+const camposServicio = (todos) => `
+  <div class="campo"><label for="s-metodo">Cómo</label><select id="s-metodo" name="metodo" required>${opciones(listas.metodosServicio)}</select></div>
+  <div class="campo"><label for="s-toro">Toro (opcional)</label><input id="s-toro" name="toro" list="s-toros" maxlength="45" autocomplete="off">
+    <datalist id="s-toros">${todos.filter((t) => t.tipo === 'Toro').map((t) => `<option value="${esc(nombrar(t))}">${esc(t.raza)}${t.estado === 'No apto' ? ', no apto' : ''}</option>`).join('')}</datalist></div>`;
+
 function resultadoStock(lista, etapa) {
+  const repro = etapa === 'Reproducción';
   const tipos = listas.tipos.filter((t) => lista.some((a) => a.tipo === t));
   const pesos = conPesos(etapa);
   const destinos = listas.etapas.filter((e) => e !== etapa);
@@ -311,10 +364,12 @@ function resultadoStock(lista, etapa) {
       <div class="tabla"><table>
         <thead><tr><th class="marca"><input type="checkbox" id="marcar-todos" aria-label="Marcar todos"></th><th scope="col">Caravana</th><th scope="col">Tipo</th>${
           pesos ? '<th scope="col" class="num">Peso</th><th scope="col" class="num">Ganancia</th><th scope="col">Llega a la meta</th>' : ''}${
+          repro ? '<th scope="col">Estado</th><th scope="col">Parto probable</th>' : ''}${
           etapa ? '' : '<th scope="col">Sistema</th>'}<th scope="col">Ubicación</th><th scope="col">Color</th><th scope="col">Raza</th><th scope="col">Problemas</th></tr></thead>
         <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td class="marca"><input type="checkbox" data-marcar="${a.id}" aria-label="Marcar ${esc(nombrar(a))}"></td><td>${chapaYColor(a)}</td>
           <td>${esc(a.tipo)}${a.tipo === 'Ternero' ? ` (${esc(a.sexo.toLowerCase())})` : ''}</td>${
             pesos ? `<td class="num">${a.peso === null ? '<span class="tenue">Sin pesar</span>' : kilos(a.peso)}</td><td class="num">${a.ganancia === null ? '' : gramos(a.ganancia)}</td><td>${llegada(a)}</td>` : ''}${
+            repro ? `<td>${esc(estadoTexto(a))}</td><td>${partoProbable(a)}</td>` : ''}${
             etapa ? '' : `<td>${esc(a.etapa)}</td>`}
           <td>${esc(a.campo)} / ${esc(a.potrero)}</td><td>${esc(a.color)}</td><td>${esc(a.raza)}</td>
           <td class="problema">${esc(a.problemasTexto)}</td></tr>`).join('')}</tbody>
@@ -325,6 +380,7 @@ function resultadoStock(lista, etapa) {
         <label for="pase-etapa">Pasar a</label><select id="pase-etapa">${opciones(destinos, sugerida)}</select>
         <label class="tilde" id="c-tipo-pase"><input type="checkbox" id="pase-tipo" checked> Terneros: machos a Novillito, hembras a Vaquillona</label>
         <button class="principal">Pasar</button>
+        <button type="button" id="dar-servicio" hidden>Registrar servicio</button>
       </form>
     </section>`;
 }
@@ -351,16 +407,8 @@ async function verPesar(slug) {
     </form>
     <section class="seccion" id="hechos" hidden></section>`;
 
-  const buscar = () => {
-    const escrito = normalizar($('#p-caravana').value);
-    if (!escrito) throw new Error('Escribí el número de caravana.');
-    const hallados = lista.filter((a) => a.caravana === escrito || normalizar(nombrar(a)) === escrito);
-    if (!hallados.length) throw new Error(`No hay ninguna caravana ${escrito} en ${etapa}.`);
-    if (hallados.length > 1) throw new Error(`Hay más de una caravana ${escrito}: ${hallados.map(nombrar).join(', ')}. Elegí de la lista con su color.`);
-    return hallados[0];
-  };
   alEnviar($('form', vista), async () => {
-    const a = buscar();
+    const a = buscarEn(lista, $('#p-caravana').value, `en ${etapa}`);
     if (!$('#p-kilos').value) {
       $('#p-kilos').focus();
       return;
@@ -380,7 +428,105 @@ async function verPesar(slug) {
   $('#p-caravana').focus();
 }
 
+/* ---------- Tacto ---------- */
+
+// En la manga: caravana, Enter, meses (0 si está vacía), Enter, siguiente.
+async function verTacto() {
+  etapaActual = 'Reproducción';
+  const lista = (await api('animales')).filter((a) => a.etapa === 'Reproducción' && esVientre(a));
+  const hoy = dentroDe(0);
+  const hechos = new Map();
+  vista.innerHTML = `
+    <h1>Tacto</h1>
+    <form class="seccion pesada" style="max-width:640px">
+      <div class="linea-form">
+        <div class="campo"><label for="t-caravana">Caravana</label><input id="t-caravana" list="t-lista" autocomplete="off" maxlength="45" enterkeyhint="next">
+          <datalist id="t-lista">${lista.map((a) => `<option value="${esc(nombrar(a))}">${esc(estadoTexto(a))}</option>`).join('')}</datalist></div>
+        <div class="campo"><label for="t-meses">Meses de preñez (0 si está vacía)</label><input id="t-meses" type="number" min="0" max="9" step="0.5" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="campo"><label for="t-dia">Fecha</label><input id="t-dia" type="date" value="${hoy}" max="${hoy}" required></div>
+      </div>
+      <p id="t-estado" class="tenue">Los meses son opcionales: sirven para calcular el parto.</p>${cajaError}
+      <div class="acciones"><button class="principal" value="Preñada">Preñada</button><button value="Vacía">Vacía</button><a class="boton" href="${linkStock('Reproducción')}">Terminar</a></div>
+    </form>
+    <section class="seccion" id="hechos" hidden></section>`;
+  const numero = $('#t-caravana'), meses = $('#t-meses'), error = $('.error', vista);
+
+  numero.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    try {
+      const a = buscarEn(lista, numero.value, 'entre los vientres de Reproducción');
+      error.hidden = true;
+      $('#t-estado').textContent = `${nombrar(a)}, ${a.tipo}. Antes: ${estadoTexto(a).toLowerCase()}.`;
+      meses.focus();
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+    }
+  });
+  alEnviar($('form', vista), async (_, boton) => {
+    const a = buscarEn(lista, numero.value, 'entre los vientres de Reproducción');
+    const resultado = boton?.value === 'Vacía' || Number(meses.value || 1) === 0 ? 'Vacía' : 'Preñada';
+    await api('eventos', 'POST', { ids: [a.id], tipo: 'Tacto', fecha: $('#t-dia').value, resultado, meses: resultado === 'Preñada' ? meses.value : '' });
+    const f = await api(`animales/${a.id}`);
+    hechos.delete(a.id);
+    hechos.set(a.id, { ...f, resultado });
+    const todos = [...hechos.values()].reverse();
+    const prenadas = todos.filter((h) => h.resultado === 'Preñada').length;
+    $('#hechos').hidden = false;
+    $('#hechos').innerHTML = `<h2>${num(todos.length)} ${todos.length === 1 ? 'tactada' : 'tactadas'}: ${num(prenadas)} preñadas (${num(prenadas / todos.length * 100)} %)</h2>
+      <div class="tabla"><table><thead><tr><th scope="col">Caravana</th><th scope="col">Tacto</th><th scope="col">Parto probable</th></tr></thead>
+      <tbody>${todos.map((h) => `<tr><td>${chapaYColor(h)}</td><td>${h.resultado}</td><td>${partoProbable(h)}</td></tr>`).join('')}</tbody></table></div>`;
+    numero.value = '';
+    meses.value = '';
+    $('#t-estado').textContent = `${nombrar(a)} guardada.`;
+    numero.focus();
+  });
+  numero.focus();
+}
+
 /* ---------- Ficha ---------- */
+
+// Vientres y toros: estado, carga de eventos e historia.
+function seccionReproductiva(a, hoy) {
+  const toro = a.tipo === 'Toro';
+  if (!a.eventos.length && !toro && !esVientre(a)) return '';
+  const detalle = (e) => [e.resultado, e.metodo && (e.metodo === 'Toro' ? 'con toro' : 'por inseminación'), e.toro,
+    e.meses && `${num(e.meses, 1)} ${e.meses === 1 ? 'mes' : 'meses'}`].filter(Boolean).join(', ');
+  const carga = !a.baja_motivo && (toro || esVientre(a));
+  return `<section class="seccion"><h2>${toro ? 'Aptitud' : 'Estado reproductivo'}</h2>
+    ${a.estado ? `<p class="tipo">${esc(estadoTexto(a))}</p>` : ''}
+    ${a.parto_fecha ? `<p>Parto probable: ${partoProbable(a)}</p>` : ''}
+    ${a.eventos.length ? `<ul class="lista">${a.eventos.toReversed().map((e) => `<li><div><strong>${esc(e.tipo === 'Aborto' ? 'Pérdida de preñez' : e.tipo)}</strong> <span class="tenue">${fecha(e.fecha)}</span>${
+      detalle(e) ? `<br>${esc(detalle(e))}` : ''}${e.crias?.length ? `<br>${e.crias.map(chapa).join(' ')}` : ''}</div>
+      ${a.baja_motivo ? '' : `<div class="acciones">${e.tipo === 'Parto' && e.resultado === 'Cría viva' && !e.crias.length ? `<button data-cria="${e.id}">Cargar la cría</button>` : ''}${
+        e.id ? `<button class="enlace" data-quitar-evento="${e.id}" aria-label="Borrar ${esc(e.tipo)} del ${fecha(e.fecha)}">Borrar</button>` : ''}</div>`}</li>`).join('')}</ul>` : ''}
+    ${carga ? `<form id="evento" class="seccion"><div class="linea-form">
+        <div class="campo"><label for="r-tipo">Registrar</label><select id="r-tipo" name="tipo" required>${toro ? '<option>Revisación</option>'
+          : '<option value="">Elegir…</option><option>Servicio</option><option>Tacto</option><option>Parto</option><option value="Aborto">Pérdida de preñez</option>'}</select></div>
+        <div class="campo"><label for="r-fecha">Fecha</label><input id="r-fecha" name="fecha" type="date" value="${hoy}" max="${hoy}" required></div></div>
+      <div class="linea-form" id="r-extra"></div>${cajaError}
+      <div><button class="principal">Guardar</button></div></form>` : ''}
+  </section>`;
+}
+
+async function prepararEvento(a) {
+  const extra = $('#r-extra'), tipo = $('#r-tipo');
+  const resultado = (rotulo, ...lista) => `<div class="campo"><label for="r-resultado">${rotulo}</label><select id="r-resultado" name="resultado" required>${opciones(lista, null, 'Elegir…')}</select></div>`;
+  const toros = esVientre(a) ? await api('animales') : [];
+  const ajustar = () => {
+    extra.innerHTML = {
+      Servicio: camposServicio(toros),
+      Tacto: `${resultado('Resultado', 'Preñada', 'Vacía')}<div class="campo" id="c-meses" hidden><label for="r-meses">Meses de preñez (opcional)</label><input id="r-meses" name="meses" type="number" min="1" max="9" step="0.5" inputmode="decimal"></div>`,
+      Parto: resultado('Cría', 'Cría viva', 'Cría muerta'),
+      'Revisación': resultado('Resultado', 'Apto', 'No apto'),
+    }[tipo.value] ?? '';
+    extra.hidden = !extra.innerHTML;
+    if (tipo.value === 'Tacto') $('#r-resultado').onchange = (ev) => { $('#c-meses').hidden = ev.target.value !== 'Preñada'; };
+  };
+  tipo.onchange = ajustar;
+  ajustar();
+}
 
 async function verFicha(id) {
   pintarFicha(await api(`animales/${id}`));
@@ -426,6 +572,7 @@ function pintarFicha(a) {
         ${dato('Hijos', a.hijos.length ? a.hijos.map(chapa).join('') : '<span class="tenue">Ninguno registrado</span>')}
       </dl></section>
       <div class="seccion" style="gap:32px">
+        ${seccionReproductiva(a, hoy)}
         ${deBaja ? '' : `<form class="seccion" id="mover"><h2>Mover</h2>
           <div class="linea-form">
             <div class="campo"><label for="destino">Campo y potrero</label><select id="destino" name="ubicacion">${opcionesUbicacion(`${a.campo}|${a.potrero}`)}</select></div>
@@ -507,6 +654,29 @@ function pintarFicha(a) {
     return;
   }
 
+  if ($('#evento')) {
+    prepararEvento(a).catch((e) => avisar(e.message));
+    alEnviar($('#evento'), async (f) => {
+      await api('eventos', 'POST', { ids: [a.id], ...Object.fromEntries(f) });
+      await verFicha(a.id);
+      avisar('Registrado');
+    });
+  }
+  vista.querySelectorAll('[data-quitar-evento]').forEach((b) => {
+    b.onclick = () => confirmar('¿Borrar este registro?', 'El estado se vuelve a calcular con lo que queda. Usalo solo si se cargó por error.', 'Borrar registro', async () => {
+      pintarFicha(await api(`eventos/${b.dataset.quitarEvento}`, 'DELETE'));
+      avisar('Registro borrado');
+    });
+  });
+  vista.querySelectorAll('[data-cria]').forEach((b) => {
+    b.onclick = () => {
+      const parto = a.eventos.find((e) => e.id === Number(b.dataset.cria));
+      // La ficha de la cría arranca con lo que ya se sabe.
+      ultimaCarga = { tipo: 'Ternero', etapa: 'Reproducción', raza: a.raza, campo: a.campo, potrero: a.potrero,
+        madre: a, padreTexto: parto.padre, fecha_nacimiento: parto.fecha };
+      location.hash = '#/alta';
+    };
+  });
   alEnviar($('#pasar'), async (f) => {
     await api('pases', 'POST', { ids: [a.id], etapa: f.get('etapa'), actualizarTipo: f.has('actualizarTipo') });
     await verFicha(a.id);
@@ -613,6 +783,7 @@ async function verFormulario(id, caravana = '') {
   if (faltanCampos()) return;
   const [a, todos] = await Promise.all([id ? api(`animales/${id}`) : null, api('animales')]);
   const v = a ?? { ...ultimaCarga, caravana };
+  if (ultimaCarga.madre) ultimaCarga = {}; // los datos de un parto sirven para una sola cría
   const toros = todos.filter((t) => t.tipo === 'Toro' && t.id !== a?.id);
   const madres = todos.filter((m) => ['Vaca', 'Vaca vieja'].includes(m.tipo) && m.id !== a?.id);
   const ubicacion = v.campo ? `${v.campo}|${v.potrero}` : '';
@@ -628,13 +799,13 @@ async function verFormulario(id, caravana = '') {
         <div class="campo"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required>${opciones(listas.tipos, v.tipo, 'Elegir…')}</select></div>
         <div class="campo" id="c-sexo"><label for="sexo">Sexo</label><select id="sexo" name="sexo">${opciones(listas.sexos, v.sexo, 'Elegir…')}</select></div>
         <div class="campo" id="c-madre"><label for="madre">Caravana de la madre</label>
-          <input id="madre" name="madre" list="madres" value="${esc(nombrar(a?.madre))}" maxlength="45" autocomplete="off">
+          <input id="madre" name="madre" list="madres" value="${esc(nombrar(v.madre))}" maxlength="45" autocomplete="off">
           <small>Dejala vacía si no se conoce. Si el número se repite, elegila de la lista con su color.</small>
           <datalist id="madres">${madres.map((m) => `<option value="${esc(nombrar(m))}">${esc(m.campo)} / ${esc(m.potrero)}</option>`).join('')}</datalist></div>
         <div class="campo" id="c-padre"><label for="padre">Caravana del padre (opcional)</label>
-          <input id="padre" name="padre" list="toros" value="${esc(nombrar(a?.padre))}" maxlength="45" autocomplete="off">
+          <input id="padre" name="padre" list="toros" value="${esc(v.padreTexto ?? nombrar(v.padre))}" maxlength="45" autocomplete="off">
           <datalist id="toros">${toros.map((t) => `<option value="${esc(nombrar(t))}">${esc(t.raza)}</option>`).join('')}</datalist></div>
-        <div class="campo" id="c-nacimiento"><label for="fecha_nacimiento">Fecha de nacimiento (opcional)</label><input id="fecha_nacimiento" name="fecha_nacimiento" type="date" value="${esc(a?.fecha_nacimiento)}" max="${hoy}"></div>
+        <div class="campo" id="c-nacimiento"><label for="fecha_nacimiento">Fecha de nacimiento (opcional)</label><input id="fecha_nacimiento" name="fecha_nacimiento" type="date" value="${esc(v.fecha_nacimiento)}" max="${hoy}"></div>
         <div class="campo" id="c-peso"><label for="peso_nacer">Kilos al nacer (opcional)</label><input id="peso_nacer" name="peso_nacer" type="number" min="5" max="100" step="0.1" inputmode="decimal" value="${esc(a?.peso_nacer)}"></div>
         <div class="campo"><label for="color">Color del animal</label><select id="color" name="color" required>${opciones(listas.colores, v.color, 'Elegir…')}</select></div>
         <div class="campo"><label for="raza">Raza</label><select id="raza" name="raza" required>${opciones(listas.razas, v.raza, 'Elegir…')}</select></div>
@@ -773,7 +944,7 @@ $('#salir').onclick = async () => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'inicio')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -788,6 +959,7 @@ async function navegar() {
     else if (ruta === 'campos') verCampos();
     else if (ruta === 'bajas') await verBajas();
     else if (ruta === 'stock') await verStock(parametro);
+    else if (ruta === 'tacto') await verTacto();
     else if (ruta === 'pesar') await verPesar(parametro);
     else await verInicio();
     if (!vista.contains(document.activeElement)) vista.focus({ preventScroll: true });

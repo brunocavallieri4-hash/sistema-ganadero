@@ -23,7 +23,22 @@ export const LISTAS = {
   razas: ['Bonsmara', 'Limangus', 'Aberdeen Angus', 'Criolla'],
   problemas: ['Tratamiento especial', 'Desternerada prematura', 'Pérdida de preñez'],
   motivosBaja: ['Muerte', 'Venta'],
+  tiposVientre: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja'],
+  estadosVientre: ['Sin datos', 'Servida', 'Preñada', 'Vacía', 'Parida'],
+  estadosToro: ['Sin revisar', 'Apto', 'No apto'],
+  metodosServicio: ['Toro', 'Inseminación'],
 };
+
+// Qué resultados admite cada evento reproductivo.
+const EVENTOS = {
+  Servicio: null,
+  Tacto: ['Preñada', 'Vacía'],
+  Parto: ['Cría viva', 'Cría muerta'],
+  Aborto: null,
+  'Revisación': ['Apto', 'No apto'],
+};
+const GESTACION = 283; // días, promedio
+const DIAS_POR_MES = 30.4;
 
 const TIPOS_MADRE = ['Vaca', 'Vaca vieja'];
 const TIPOS_MACHO = ['Toro', 'Novillito', 'Novillo'];
@@ -148,6 +163,18 @@ export function abrirRodeo(carpeta) {
       fecha TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS pases_animal ON pases(animal_id);
+    CREATE TABLE IF NOT EXISTS eventos (
+      id INTEGER PRIMARY KEY,
+      animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
+      tipo TEXT NOT NULL,
+      fecha TEXT NOT NULL,
+      resultado TEXT,
+      metodo TEXT,
+      toro_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
+      meses REAL,
+      UNIQUE (animal_id, tipo, fecha)
+    );
+    CREATE INDEX IF NOT EXISTS eventos_toro ON eventos(toro_id);
     CREATE TABLE IF NOT EXISTS metas (etapa TEXT PRIMARY KEY, kilos REAL NOT NULL);
   `);
 
@@ -332,6 +359,89 @@ export function abrirRodeo(carpeta) {
       .run(a.id, f, k);
   };
 
+  const sumarDias = (f, dias) => new Date(Date.parse(f) + Math.round(dias) * DIA).toISOString().slice(0, 10);
+
+  // Historia reproductiva por animal. Los terneros con fecha de nacimiento y las pérdidas de preñez
+  // cargadas como problema también cuentan: así nada se carga dos veces.
+  function eventosPorAnimal(id = null) {
+    const mapa = new Map();
+    const de = (animal) => mapa.get(animal) ?? mapa.set(animal, []).get(animal);
+    for (const e of db.prepare(`SELECT e.id, e.animal_id, e.tipo, e.fecha, e.resultado, e.metodo, e.meses,
+      t.caravana || COALESCE(' (' || t.color_caravana || ')', '') AS toro
+      FROM eventos e LEFT JOIN animales t ON t.id = e.toro_id WHERE ? IS NULL OR e.animal_id = ?`).all(id, id)) {
+      de(e.animal_id).push(e.tipo === 'Parto' ? { ...e, crias: [] } : { ...e });
+    }
+    for (const p of db.prepare("SELECT animal_id, fecha FROM problemas WHERE problema = 'Pérdida de preñez' AND (? IS NULL OR animal_id = ?)").all(id, id)) {
+      de(p.animal_id).push({ id: null, tipo: 'Aborto', fecha: p.fecha });
+    }
+    for (const c of db.prepare(`SELECT id, caravana, color_caravana, madre_id, fecha_nacimiento FROM animales
+      WHERE madre_id IS NOT NULL AND fecha_nacimiento IS NOT NULL AND (? IS NULL OR madre_id = ?)`).all(id, id)) {
+      const suyos = de(c.madre_id);
+      let parto = suyos.find((e) => e.tipo === 'Parto' && Math.abs(Date.parse(e.fecha) - Date.parse(c.fecha_nacimiento)) <= 60 * DIA);
+      if (!parto) suyos.push(parto = { id: null, tipo: 'Parto', fecha: c.fecha_nacimiento, resultado: 'Cría viva', crias: [] });
+      parto.crias.push({ id: c.id, caravana: c.caravana, color_caravana: c.color_caravana });
+    }
+    // Dentro de un mismo día, el orden en que pueden pasar: un parto siempre cierra la preñez.
+    const orden = (e) => ['Vacía', 'Servicio', 'Preñada', 'Parto', 'Aborto'].indexOf(e.tipo === 'Tacto' ? e.resultado : e.tipo);
+    for (const lista of mapa.values()) lista.sort((x, y) => x.fecha.localeCompare(y.fecha) || orden(x) - orden(y));
+    return mapa;
+  }
+
+  // El estado no se carga: sale del último evento.
+  function estadoReproductivo(tipo, eventos) {
+    const nada = { estado: null, estado_fecha: null, parto_fecha: null, parto_desde: false };
+    if (tipo === 'Toro') {
+      const ultima = eventos.findLast((e) => e.tipo === 'Revisación');
+      return { ...nada, estado: ultima?.resultado ?? 'Sin revisar', estado_fecha: ultima?.fecha ?? null };
+    }
+    if (!LISTAS.tiposVientre.includes(tipo)) return nada;
+    let estado = 'Sin datos', desde = null, servicio = null, tacto = null;
+    for (const e of eventos) {
+      if (e.tipo === 'Servicio') [estado, servicio] = ['Servida', e];
+      else if (e.tipo === 'Tacto' && e.resultado === 'Preñada') [estado, tacto] = ['Preñada', e];
+      else if (e.tipo === 'Tacto') [estado, servicio, tacto] = ['Vacía', null, null];
+      else if (e.tipo === 'Aborto') [estado, servicio, tacto] = ['Vacía', null, null];
+      else if (e.tipo === 'Parto') {
+        e.padre = servicio?.toro ?? null;
+        [estado, servicio, tacto] = ['Parida', null, null];
+      } else continue;
+      desde = e.fecha;
+    }
+    const r = { ...nada, estado, estado_fecha: desde };
+    if (estado === 'Preñada') {
+      if (tacto.meses) r.parto_fecha = sumarDias(tacto.fecha, GESTACION - tacto.meses * DIAS_POR_MES);
+      else if (servicio) {
+        r.parto_fecha = sumarDias(servicio.fecha, GESTACION);
+        // Con toro a campo se sabe cuándo entró, no qué día la sirvió.
+        r.parto_desde = servicio.metodo === 'Toro';
+      }
+    }
+    return r;
+  }
+
+  function guardarEvento(a, dato) {
+    const { tipo, fecha, resultado, metodo, toroId, meses } = dato;
+    const corresponde = tipo === 'Revisación' ? a.tipo === 'Toro' : LISTAS.tiposVientre.includes(a.tipo);
+    if (!corresponde) throw new ErrorDeDatos(`La caravana ${nombrar(a)} figura como ${a.tipo}: no corresponde registrar ${tipo.toLowerCase()}.`);
+    if (a.fecha_nacimiento && fecha < a.fecha_nacimiento) throw new ErrorDeDatos('La fecha no puede ser anterior al nacimiento del animal.');
+    const previos = eventosPorAnimal(a.id).get(a.id) ?? [];
+    if (tipo === 'Servicio' && estadoReproductivo(a.tipo, previos.filter((e) => e.fecha <= fecha)).estado === 'Preñada') {
+      throw new ErrorDeDatos(`La caravana ${nombrar(a)} figura preñada en esa fecha. Si perdió la preñez, registralo primero.`);
+    }
+    if (tipo === 'Parto') {
+      const cerca = previos.find((e) => e.tipo === 'Parto' && e.fecha !== fecha && Math.abs(Date.parse(e.fecha) - Date.parse(fecha)) < 250 * DIA);
+      if (cerca) throw new ErrorDeDatos(`La caravana ${nombrar(a)} ya tiene un parto el ${cerca.fecha.split('-').reverse().join('/')}.`);
+      if (a.tipo.startsWith('Vaquillona')) db.prepare("UPDATE animales SET tipo = 'Vaca' WHERE id = ?").run(a.id);
+    }
+    // Repetir el mismo evento el mismo día lo corrige.
+    db.prepare(`INSERT INTO eventos (animal_id, tipo, fecha, resultado, metodo, toro_id, meses) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (animal_id, tipo, fecha) DO UPDATE SET resultado = excluded.resultado, metodo = excluded.metodo,
+      toro_id = excluded.toro_id, meses = excluded.meses`).run(a.id, tipo, fecha, resultado, metodo, toroId, meses);
+  }
+
+  const conCria = db.prepare(`SELECT DISTINCT madre_id FROM animales WHERE madre_id IS NOT NULL AND baja_motivo IS NULL
+    AND tipo = 'Ternero' AND etapa = 'Reproducción'`);
+
   // Todo o nada: si algo falla, no queda a medias.
   function junto(accion) {
     db.exec('BEGIN');
@@ -350,9 +460,13 @@ export function abrirRodeo(carpeta) {
   const ficha = (id) => {
     const a = porId(id);
     const pesajes = db.prepare('SELECT id, fecha, kilos FROM pesajes WHERE animal_id = ? ORDER BY fecha').all(a.id);
+    const eventos = eventosPorAnimal(a.id).get(a.id) ?? [];
     return {
       ...a,
       ...evolucion(a, pesajes, metas()[a.etapa]),
+      ...estadoReproductivo(a.tipo, eventos),
+      con_cria: conCria.all().some((m) => m.madre_id === a.id),
+      eventos,
       pesajes,
       pases: db.prepare('SELECT de, a, fecha FROM pases WHERE animal_id = ? ORDER BY id').all(a.id),
       madre: pariente(a.madre_id),
@@ -389,6 +503,45 @@ export function abrirRodeo(carpeta) {
       enStock(p.animal_id);
       db.prepare('DELETE FROM pesajes WHERE id = ?').run(Number(id));
       return ficha(p.animal_id);
+    },
+
+    // Un evento para uno o varios animales. Si son varios, saltea los que no corresponden y dice por qué.
+    registrarEvento({ ids, tipo, fecha, resultado, metodo, toro, meses }) {
+      const t = elegir(tipo, Object.keys(EVENTOS), 'el evento');
+      if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
+      const dato = {
+        tipo: t,
+        fecha: validarFecha(fecha || hoy(), 'La fecha'),
+        resultado: EVENTOS[t] ? elegir(resultado, EVENTOS[t], 'el resultado') : null,
+        metodo: t === 'Servicio' ? elegir(metodo, LISTAS.metodosServicio, 'cómo fue el servicio') : null,
+        toroId: t === 'Servicio' ? buscarPariente(toro, 'padre', ['Toro'], 'Tiene que estar cargado como Toro.')?.id ?? null : null,
+        meses: null,
+      };
+      if (t === 'Tacto' && dato.resultado === 'Preñada' && texto(meses)) {
+        dato.meses = Number(texto(meses).replace(',', '.'));
+        if (!(dato.meses >= 1 && dato.meses <= 9)) throw new ErrorDeDatos('Los meses de preñez tienen que estar entre 1 y 9.');
+      }
+      const unicos = [...new Set(ids)];
+      return junto(() => {
+        const salteados = [];
+        for (const id of unicos) {
+          try {
+            guardarEvento(enStock(id), dato);
+          } catch (e) {
+            if (unicos.length === 1 || !(e instanceof ErrorDeDatos)) throw e;
+            salteados.push(e.message);
+          }
+        }
+        return { registrados: unicos.length - salteados.length, salteados };
+      });
+    },
+
+    quitarEvento(id) {
+      const e = db.prepare('SELECT animal_id FROM eventos WHERE id = ?').get(Number(id));
+      if (!e) throw new ErrorDeDatos('Ese registro ya no existe.', 404);
+      enStock(e.animal_id);
+      db.prepare('DELETE FROM eventos WHERE id = ?').run(Number(id));
+      return ficha(e.animal_id);
     },
 
     // Pasa uno o varios animales de sistema. Con actualizarTipo, los terneros cambian de categoría.
@@ -434,6 +587,8 @@ export function abrirRodeo(carpeta) {
     listar({ deBaja = false } = {}) {
       const metasActuales = metas();
       const pesajes = Map.groupBy(db.prepare('SELECT animal_id, fecha, kilos FROM pesajes ORDER BY fecha').all(), (p) => p.animal_id);
+      const eventos = eventosPorAnimal();
+      const madresConCria = new Set(conCria.all().map((m) => m.madre_id));
       const activos = new Map();
       for (const p of db.prepare('SELECT animal_id, problema, detalle FROM problemas WHERE resuelto IS NULL ORDER BY id').all()) {
         if (!activos.has(p.animal_id)) activos.set(p.animal_id, []);
@@ -451,6 +606,8 @@ export function abrirRodeo(carpeta) {
           return {
             ...a,
             ...evolucion(a, pesajes.get(a.id) ?? [], metasActuales[a.etapa]),
+            ...estadoReproductivo(a.tipo, eventos.get(a.id) ?? []),
+            con_cria: madresConCria.has(a.id),
             problemas: suyos.map((p) => p.problema),
             problemasTexto: suyos.map((p) => (p.detalle ? `${p.problema}: ${p.detalle}` : p.problema)).join(', '),
           };

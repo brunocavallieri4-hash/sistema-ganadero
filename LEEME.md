@@ -27,6 +27,16 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - **Meta:** los kilos para pasar a engorde o para vender. Con la meta y los pesajes, el sistema estima cuándo llega cada animal.
 - La ganancia diaria sale de los dos últimos pesajes. Con uno solo, se usa el peso al nacer si está cargado. Es una estimación: supone que sigue ganando al mismo ritmo.
 
+## Estado reproductivo
+
+- **No se carga: se calcula** con lo último registrado. Vientres: Sin datos, Servida, Preñada, Vacía o Parida. Toros: Sin revisar, Apto o No apto.
+- **Servicio:** en Reproducción, marcá los vientres y tocá "Registrar servicio". Las preñadas se saltean y se avisa.
+- **Tacto:** botón Tacto. Caravana, Enter, meses de preñez (0 si está vacía), Enter. Sin meses, Enter la guarda como preñada.
+- **Parto y pérdida de preñez:** desde la ficha. Con el parto, la vaquillona pasa a Vaca y aparece "Cargar la cría", con madre, padre y fecha ya puestos.
+- Un ternero cargado con madre y fecha de nacimiento ya cuenta como parto, y el problema "Pérdida de preñez" como pérdida.
+- **Parto probable:** 283 días desde la inseminación, o según los meses del tacto. Con toro a campo dice "Desde", porque se cuenta desde que entró el toro. Es una estimación.
+- "Con cría al pie" dura hasta que el ternero pasa a Recría.
+
 ## Descargar el stock
 
 En Stock, "Descargar stock completo" baja un Excel con tres hojas: el resumen por campo, potrero, color, raza y problemas, la lista de animales y las bajas. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".
