@@ -102,7 +102,7 @@ export function excelDeStock(empresa, animales, ubicaciones, bajas) {
   ];
   return libro([
     { nombre: 'Resumen', filas: resumen, anchos: [27, 12, 18, 10, 12, 10, 10, 10], unaPagina: true },
-    { nombre: 'Animales', filas: detalle, anchos: [14, 13, 30, 10, 16, 16, 14, 12, 40, 14, 14, 13, 10, 26, 13], fijar: 1, filtro: `A1:O${detalle.length}` },
+    { nombre: 'Animales', filas: detalle, anchos: [14, 13, 30, 10, 16, 16, 14, 12, 40, 18, 18, 13, 10, 26, 13], fijar: 1, filtro: `A1:O${detalle.length}` },
     { nombre: 'Bajas', filas: salidas, anchos: [14, 13, 30, 10, 13, 10, 16, 16, 14, 14], fijar: 1, filtro: `A1:J${salidas.length}` },
   ]);
 }

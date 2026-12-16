@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
@@ -169,6 +169,7 @@ test('una base anterior se actualiza sin perder datos y deja una copia previa', 
     CREATE TABLE problemas (id INTEGER PRIMARY KEY, animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
       problema TEXT NOT NULL, fecha TEXT NOT NULL, resuelto TEXT);
     INSERT INTO animales VALUES (1, '50', 'Vaca', 'Hembra', 'Negro', 'Criolla', 'Montes', 'Río', 'Remate', NULL, NULL);
+    INSERT INTO animales VALUES (2, '51', 'Ternero', 'Macho', 'Negro', 'Criolla', 'Montes', 'Río', '', NULL, 1);
     INSERT INTO problemas VALUES (1, 1, 'Tratamiento especial', '2026-01-01', NULL);`);
   db.close();
   const viejo = abrirRodeo(dir);
@@ -177,6 +178,27 @@ test('una base anterior se actualiza sin perder datos y deja una copia previa', 
     assert.equal(viejo.ficha(1).origen, 'Remate');
     assert.equal(viejo.ficha(1).problemas[0].detalle, '');
     assert.equal(viejo.editar(1, { potrero: 'U' }).color_caravana, null);
-    assert.ok(existsSync(join(dir, 'respaldos', `antes-de-actualizar-${hoy()}.db`)));
+    assert.equal(readdirSync(join(dir, 'respaldos')).filter((n) => n.startsWith('antes-de-actualizar')).length, 1);
+    assert.equal(viejo.ficha(2).madre.caravana, '50');
+    // Con la ficha vieja sin color no se puede repetir el número; una vez cargado, sí.
+    assert.throws(() => viejo.crear(vaca('50', { potrero: 'U' })), /Cargale primero el color/);
+    viejo.editar(1, { color_caravana: 'Rojo' });
+    viejo.crear(vaca('50', { potrero: 'U' }));
+    assert.equal(viejo.listar().length, 3);
   } finally { viejo.cerrar(); }
+});
+
+test('el mismo número con otro color es otro animal, también como madre', () => {
+  const roja = rodeo.crear(vaca('9', { color_caravana: 'Rojo' }));
+  const azul = rodeo.crear(vaca('9', { color_caravana: 'Azul' }));
+  assert.throws(() => rodeo.crear(vaca('9', { color_caravana: 'Rojo' })), /9 \(Rojo\)/);
+  assert.throws(() => rodeo.editar(azul.id, { color_caravana: 'Rojo' }), /Ya hay un animal/);
+  const ternero = (c, madre) => vaca(c, { tipo: 'Ternero', sexo: 'Hembra', madre });
+  assert.throws(() => rodeo.crear(ternero('10', '9')), /más de un animal/);
+  assert.equal(rodeo.crear(ternero('10', '9 (azul)')).madre.id, azul.id);
+  assert.throws(() => rodeo.crear(ternero('11', '9 (Verde)')), /No hay ningún animal/);
+  // Si una sola puede ser madre, no hay duda.
+  rodeo.editar(roja.id, { tipo: 'Vaquillona' });
+  assert.equal(rodeo.crear(ternero('12', '9')).madre.id, azul.id);
+  assert.equal(rodeo.listar().find((a) => a.caravana === '12').madre, '9 (Azul)');
 });

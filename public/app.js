@@ -83,6 +83,9 @@ const cajaError = '<p class="error" role="alert" hidden></p>';
 
 /* ---------- Stock ---------- */
 
+const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.color_caravana ?? 'Sin color')}</span>`;
+// Mismo formato que entiende el servidor para elegir entre números repetidos.
+const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') : '');
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
 const faltanCampos = () => {
@@ -191,7 +194,7 @@ function resultadoStock(lista) {
     <section class="seccion"><h2>Animales</h2>
       <div class="tabla"><table>
         <thead><tr><th scope="col">Caravana</th><th scope="col">Tipo</th><th scope="col">Ubicación</th><th scope="col">Color</th><th scope="col">Raza</th><th scope="col">Problemas</th></tr></thead>
-        <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td>${chapa(a)}</td>
+        <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td>${chapaYColor(a)}</td>
           <td>${esc(a.tipo)}${a.tipo === 'Ternero' ? ` (${esc(a.sexo.toLowerCase())})` : ''}</td>
           <td>${esc(a.campo)} / ${esc(a.potrero)}</td><td>${esc(a.color)}</td><td>${esc(a.raza)}</td>
           <td class="problema">${esc(a.problemasTexto)}</td></tr>`).join('')}</tbody>
@@ -386,7 +389,7 @@ async function verBajas() {
   const pintar = () => {
     const motivo = $('#motivo').value;
     const lista = todas.filter((a) => !motivo || a.baja_motivo === motivo);
-    $('tbody', vista).innerHTML = lista.map((a) => `<tr><td>${chapa(a)}</td><td>${esc(a.tipo)}</td><td>${esc(a.baja_motivo)}</td>
+    $('tbody', vista).innerHTML = lista.map((a) => `<tr><td>${chapaYColor(a)}</td><td>${esc(a.tipo)}</td><td>${esc(a.baja_motivo)}</td>
       <td>${fecha(a.baja_fecha)}</td><td>${a.baja_kilos ? kilos(a.baja_kilos) : ''}</td><td>${esc(a.campo)} / ${esc(a.potrero)}</td></tr>`).join('')
       || '<tr><td colspan="6">No hay bajas por ese motivo.</td></tr>';
   };
@@ -414,12 +417,12 @@ async function verFormulario(id, caravana = '') {
         <div class="campo"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required>${opciones(listas.tipos, v.tipo, 'Elegir…')}</select></div>
         <div class="campo" id="c-sexo"><label for="sexo">Sexo</label><select id="sexo" name="sexo">${opciones(listas.sexos, v.sexo, 'Elegir…')}</select></div>
         <div class="campo" id="c-madre"><label for="madre">Caravana de la madre</label>
-          <input id="madre" name="madre" list="madres" value="${esc(a?.madre?.caravana)}" maxlength="30" autocomplete="off">
-          <small>Dejala vacía si no se conoce.</small>
-          <datalist id="madres">${madres.map((m) => `<option value="${esc(m.caravana)}">${esc(m.campo)} / ${esc(m.potrero)}</option>`).join('')}</datalist></div>
+          <input id="madre" name="madre" list="madres" value="${esc(nombrar(a?.madre))}" maxlength="45" autocomplete="off">
+          <small>Dejala vacía si no se conoce. Si el número se repite, elegila de la lista con su color.</small>
+          <datalist id="madres">${madres.map((m) => `<option value="${esc(nombrar(m))}">${esc(m.campo)} / ${esc(m.potrero)}</option>`).join('')}</datalist></div>
         <div class="campo" id="c-padre"><label for="padre">Caravana del padre (opcional)</label>
-          <input id="padre" name="padre" list="toros" value="${esc(a?.padre?.caravana)}" maxlength="30" autocomplete="off">
-          <datalist id="toros">${toros.map((t) => `<option value="${esc(t.caravana)}">${esc(t.raza)}</option>`).join('')}</datalist></div>
+          <input id="padre" name="padre" list="toros" value="${esc(nombrar(a?.padre))}" maxlength="45" autocomplete="off">
+          <datalist id="toros">${toros.map((t) => `<option value="${esc(nombrar(t))}">${esc(t.raza)}</option>`).join('')}</datalist></div>
         <div class="campo" id="c-nacimiento"><label for="fecha_nacimiento">Fecha de nacimiento (opcional)</label><input id="fecha_nacimiento" name="fecha_nacimiento" type="date" value="${esc(a?.fecha_nacimiento)}" max="${hoy}"></div>
         <div class="campo" id="c-peso"><label for="peso_nacer">Kilos al nacer (opcional)</label><input id="peso_nacer" name="peso_nacer" type="number" min="5" max="100" step="0.1" inputmode="decimal" value="${esc(a?.peso_nacer)}"></div>
         <div class="campo"><label for="color">Color del animal</label><select id="color" name="color" required>${opciones(listas.colores, v.color, 'Elegir…')}</select></div>
@@ -466,6 +469,19 @@ async function verFormulario(id, caravana = '') {
     }
   });
   if (!a) $('#caravana').focus();
+}
+
+/* ---------- Números repetidos ---------- */
+
+async function verRepetidas(caravana) {
+  const lista = (await Promise.all([api('animales'), api('bajas')])).flat().filter((a) => a.caravana === caravana);
+  vista.innerHTML = `
+    <h1>${lista.length} ${animales(lista.length)} con la caravana ${esc(caravana)}</h1>
+    <div class="tabla"><table>
+      <thead><tr><th scope="col">Caravana</th><th scope="col">Tipo</th><th scope="col">Color</th><th scope="col">Raza</th><th scope="col">Ubicación</th></tr></thead>
+      <tbody>${lista.map((a) => `<tr><td>${chapaYColor(a)}</td><td>${esc(a.tipo)}</td><td>${esc(a.color)}</td><td>${esc(a.raza)}</td>
+        <td>${a.baja_motivo ? `De baja por ${esc(a.baja_motivo.toLowerCase())}` : `${esc(a.campo)} / ${esc(a.potrero)}`}</td></tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 /* ---------- Campos ---------- */
@@ -545,7 +561,7 @@ $('#salir').onclick = async () => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', campos: 'Campos', bajas: 'Bajas' }[ruta] ?? 'Stock';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Stock';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'stock')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -556,6 +572,7 @@ async function navegar() {
     if (ruta === 'animal') await verFicha(parametro);
     else if (ruta === 'editar') await verFormulario(parametro);
     else if (ruta === 'alta') await verFormulario(null, parametro ? decodeURIComponent(parametro) : '');
+    else if (ruta === 'caravana') await verRepetidas(decodeURIComponent(parametro));
     else if (ruta === 'campos') verCampos();
     else if (ruta === 'bajas') await verBajas();
     else await verStock();
@@ -571,9 +588,9 @@ $('#buscador').addEventListener('submit', async (ev) => {
   if (!c) return;
   try {
     // También encuentra animales vendidos o muertos.
-    const exacto = (await Promise.all([api('animales'), api('bajas')])).flat().find((a) => a.caravana === c);
-    const destino = exacto ? `#/animal/${exacto.id}` : '#/';
-    if (exacto) $('#buscar').value = '';
+    const exactos = (await Promise.all([api('animales'), api('bajas')])).flat().filter((a) => a.caravana === c);
+    const destino = exactos.length > 1 ? `#/caravana/${encodeURIComponent(c)}` : exactos.length ? `#/animal/${exactos[0].id}` : '#/';
+    if (exactos.length) $('#buscar').value = '';
     else filtros = { caravana: c };
     if (location.hash === destino) navegar();
     else location.hash = destino;

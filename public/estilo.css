@@ -129,6 +129,9 @@ a.chapa:hover { text-decoration: underline; }
 .baja { background: var(--papel); border-left: 5px solid var(--tinta); padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
 .detalle { overflow-wrap: anywhere; white-space: pre-line; }
 
+.chapa, .etiqueta h1, .etiqueta::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.color-caravana { color: var(--tenue); font-size: .9rem; white-space: nowrap; margin-left: 6px; }
+
 /* Ficha */
 .ficha-cabecera { display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: end; }
 .ficha-cabecera > div:nth-child(2) { flex: 1 1 260px; }

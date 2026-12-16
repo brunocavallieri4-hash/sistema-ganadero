@@ -30,6 +30,29 @@ const RESPALDOS_A_GUARDAR = 30;
 const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
   'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id'];
 
+// El número se puede repetir con otro color: los dos juntos identifican al animal.
+const TABLA_ANIMALES = `(
+  id INTEGER PRIMARY KEY,
+  caravana TEXT NOT NULL,
+  color_caravana TEXT,
+  tipo TEXT NOT NULL,
+  sexo TEXT NOT NULL,
+  color TEXT NOT NULL,
+  raza TEXT NOT NULL,
+  campo TEXT NOT NULL,
+  potrero TEXT NOT NULL,
+  origen TEXT NOT NULL DEFAULT '',
+  fecha_compra TEXT,
+  fecha_nacimiento TEXT,
+  peso_nacer REAL,
+  madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
+  padre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
+  baja_motivo TEXT,
+  baja_fecha TEXT,
+  baja_kilos REAL,
+  UNIQUE (caravana, color_caravana)
+)`;
+
 export class ErrorDeDatos extends Error {
   constructor(mensaje, estado = 400) {
     super(mensaje);
@@ -88,24 +111,12 @@ export function abrirRodeo(carpeta) {
   const db = new DatabaseSync(join(carpeta, 'ganado.db'));
   db.exec(`
     PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS animales (
-      id INTEGER PRIMARY KEY,
-      caravana TEXT NOT NULL UNIQUE,
-      tipo TEXT NOT NULL,
-      sexo TEXT NOT NULL,
-      color TEXT NOT NULL,
-      raza TEXT NOT NULL,
-      campo TEXT NOT NULL,
-      potrero TEXT NOT NULL,
-      origen TEXT NOT NULL DEFAULT '',
-      fecha_compra TEXT,
-      madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL
-    );
-    CREATE INDEX IF NOT EXISTS animales_madre ON animales(madre_id);
+    CREATE TABLE IF NOT EXISTS animales ${TABLA_ANIMALES};
     CREATE TABLE IF NOT EXISTS problemas (
       id INTEGER PRIMARY KEY,
       animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
       problema TEXT NOT NULL,
+      detalle TEXT NOT NULL DEFAULT '',
       fecha TEXT NOT NULL,
       resuelto TEXT
     );
@@ -118,7 +129,7 @@ export function abrirRodeo(carpeta) {
     );
   `);
 
-  // Bases creadas antes de estos datos: se agregan las columnas, con una copia previa.
+  // Bases de versiones anteriores: se actualizan en una sola operación, con una copia previa.
   const nuevas = {
     animales: {
       color_caravana: 'TEXT', padre_id: 'INTEGER REFERENCES animales(id) ON DELETE SET NULL',
@@ -130,14 +141,35 @@ export function abrirRodeo(carpeta) {
     const tiene = db.prepare(`SELECT name FROM pragma_table_info('${tabla}')`).all().map((c) => c.name);
     return Object.entries(columnas).filter(([c]) => !tiene.includes(c)).map(([c, tipo]) => `ALTER TABLE ${tabla} ADD COLUMN ${c} ${tipo};`);
   });
-  if (faltan.length) {
+  const numeroUnico = /caravana TEXT NOT NULL UNIQUE/.test(
+    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'animales'").get().sql);
+  if (faltan.length || numeroUnico) {
     if (db.prepare('SELECT 1 FROM animales LIMIT 1').get()) {
       mkdirSync(join(carpeta, 'respaldos'), { recursive: true });
-      copiarBase(db, join(carpeta, 'respaldos', `antes-de-actualizar-${hoy()}.db`));
+      copiarBase(db, join(carpeta, 'respaldos', `antes-de-actualizar-${hoy()}-${Date.now()}.db`));
     }
-    db.exec(`BEGIN; ${faltan.join(' ')} COMMIT;`);
+    // SQLite no permite quitar un UNIQUE: hay que rehacer la tabla, con los vínculos en pausa.
+    const columnas = ['id', ...COLUMNAS, 'baja_motivo', 'baja_fecha', 'baja_kilos'].join(', ');
+    db.exec('PRAGMA foreign_keys = OFF; BEGIN');
+    try {
+      db.exec(faltan.join(' '));
+      if (numeroUnico) {
+        db.exec(`CREATE TABLE animales_nueva ${TABLA_ANIMALES};
+          INSERT INTO animales_nueva (${columnas}) SELECT ${columnas} FROM animales;
+          DROP TABLE animales;
+          ALTER TABLE animales_nueva RENAME TO animales;`);
+      }
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('La actualización dejó vínculos rotos.');
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      db.close();
+      throw e;
+    }
+    db.exec('PRAGMA foreign_keys = ON');
   }
-  db.exec('CREATE INDEX IF NOT EXISTS animales_padre ON animales(padre_id)');
+  db.exec(`CREATE INDEX IF NOT EXISTS animales_madre ON animales(madre_id);
+    CREATE INDEX IF NOT EXISTS animales_padre ON animales(padre_id)`);
 
   const porId = (id) => {
     const a = db.prepare('SELECT * FROM animales WHERE id = ?').get(Number(id));
@@ -149,7 +181,25 @@ export function abrirRodeo(carpeta) {
     if (a.baja_motivo) throw new ErrorDeDatos(`La caravana ${a.caravana} está dada de baja. Para modificarla, primero volvela al stock.`, 409);
     return a;
   };
-  const porCaravana = (c) => db.prepare('SELECT * FROM animales WHERE caravana = ?').get(c);
+  const porCaravana = (c) => db.prepare('SELECT * FROM animales WHERE caravana = ?').all(c);
+  const nombrar = (a) => a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '');
+
+  // Acepta "A10" o "A10 (Rojo)". El color hace falta solo si el número está repetido.
+  function buscarPariente(valor, rol, tipos, ayuda, propioId) {
+    const escrito = texto(valor);
+    if (!escrito) return null;
+    const m = escrito.match(/^(.*)\(([^()]+)\)$/);
+    const color = m && LISTAS.coloresCaravana.find((c) => c.toLowerCase() === m[2].trim().toLowerCase());
+    const numero = normalizarCaravana(color ? m[1] : escrito);
+    const hallados = porCaravana(numero).filter((x) => !color || x.color_caravana === color);
+    if (!hallados.length) throw new ErrorDeDatos(`No hay ningún animal con la caravana ${color ? `${numero} (${color})` : numero}. Cargá primero ${rol === 'madre' ? 'a la madre' : 'al padre'}.`);
+    const otros = hallados.filter((x) => x.id !== propioId);
+    if (!otros.length) throw new ErrorDeDatos(`Un animal no puede ser su propi${rol === 'madre' ? 'a madre' : 'o padre'}.`);
+    const aptos = otros.filter((x) => tipos.includes(x.tipo));
+    if (!aptos.length) throw new ErrorDeDatos(`La caravana ${nombrar(otros[0])} figura como ${otros[0].tipo}. ${ayuda}`);
+    if (aptos.length > 1) throw new ErrorDeDatos(`Hay más de un animal con la caravana ${numero}: ${aptos.map(nombrar).join(', ')}. Elegí de la lista con su color.`);
+    return aptos[0];
+  }
 
   const ubicaciones = () => {
     const campos = new Map();
@@ -177,15 +227,17 @@ export function abrirRodeo(carpeta) {
     a.caravana = normalizarCaravana(dato.caravana);
     if (!a.caravana) throw new ErrorDeDatos('Falta el número de caravana.');
     if (a.caravana.length > 30) throw new ErrorDeDatos('El número de caravana es demasiado largo.');
-    const repetido = porCaravana(a.caravana);
-    if (repetido && repetido.id !== previo?.id) {
-      throw new ErrorDeDatos(`Ya hay un animal con la caravana ${a.caravana}${
-        repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.`, 409);
-    }
-
     // Los animales cargados antes de que existiera este dato se pueden mover sin completarlo.
     a.color_caravana = previo && !('color_caravana' in entrada) ? previo.color_caravana
       : elegir(dato.color_caravana, LISTAS.coloresCaravana, 'el color de la caravana');
+    // Uno sin color cargado podría ser el mismo: no convive con otro de igual número.
+    const repetido = porCaravana(a.caravana).find((x) => x.id !== previo?.id
+      && (x.color_caravana === a.color_caravana || !x.color_caravana || !a.color_caravana));
+    if (repetido) {
+      throw new ErrorDeDatos(`Ya hay un animal con la caravana ${nombrar(repetido)}${
+        repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.${
+        repetido.color_caravana ? '' : ' Cargale primero el color para poder repetir el número.'}`, 409);
+    }
     a.tipo = elegir(dato.tipo, LISTAS.tipos, 'el tipo');
     a.color = elegir(dato.color, LISTAS.colores, 'el color');
     a.raza = elegir(dato.raza, LISTAS.razas, 'la raza');
@@ -215,14 +267,7 @@ export function abrirRodeo(carpeta) {
     ]) {
       const clave = `${rol}_id`;
       a[clave] = previo?.[clave] ?? null;
-      if (rol in entrada) {
-        const caravana = normalizarCaravana(entrada[rol]);
-        const otro = caravana ? porCaravana(caravana) : null;
-        if (caravana && !otro) throw new ErrorDeDatos(`No hay ningún animal con la caravana ${caravana}. Cargá primero ${rol === 'madre' ? 'a la madre' : 'al padre'}.`);
-        if (otro && otro.id === previo?.id) throw new ErrorDeDatos(`Un animal no puede ser su propi${rol === 'madre' ? 'a madre' : 'o padre'}.`);
-        if (otro && !tipos.includes(otro.tipo)) throw new ErrorDeDatos(`La caravana ${otro.caravana} figura como ${otro.tipo}. ${ayuda}`);
-        a[clave] = otro?.id ?? null;
-      }
+      if (rol in entrada) a[clave] = buscarPariente(entrada[rol], rol, tipos, ayuda, previo?.id)?.id ?? null;
       if (previo && !tipos.includes(a.tipo) && db.prepare(`SELECT 1 FROM animales WHERE ${clave} = ?`).get(previo.id)) {
         throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser ${tipos.join(' o ')}.`);
       }
@@ -276,7 +321,9 @@ export function abrirRodeo(carpeta) {
       }
       return db.prepare(`SELECT a.id, a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
         a.color_caravana, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer,
-        a.baja_motivo, a.baja_fecha, a.baja_kilos, m.caravana AS madre, p.caravana AS padre
+        a.baja_motivo, a.baja_fecha, a.baja_kilos, 
+        m.caravana || COALESCE(' (' || m.color_caravana || ')', '') AS madre,
+        p.caravana || COALESCE(' (' || p.color_caravana || ')', '') AS padre
         FROM animales a LEFT JOIN animales m ON m.id = a.madre_id LEFT JOIN animales p ON p.id = a.padre_id
         WHERE a.baja_motivo IS ${deBaja ? 'NOT NULL' : 'NULL'}`).all()
         .map((a) => {
@@ -287,7 +334,8 @@ export function abrirRodeo(carpeta) {
             problemasTexto: suyos.map((p) => (p.detalle ? `${p.problema}: ${p.detalle}` : p.problema)).join(', '),
           };
         })
-        .sort((x, y) => x.caravana.localeCompare(y.caravana, 'es', { numeric: true }));
+        .sort((x, y) => x.caravana.localeCompare(y.caravana, 'es', { numeric: true })
+          || (x.color_caravana ?? '').localeCompare(y.color_caravana ?? '', 'es'));
     },
 
     crear(entrada) {

@@ -43,13 +43,13 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 
 ## Reglas
 
-- La caravana es única. Se ignoran espacios y mayúsculas; los ceros adelante cuentan (`012` y `12` son distintas).
+- El número y el color de la caravana, juntos, no se pueden repetir, tampoco con animales dados de baja. Se ignoran espacios y mayúsculas; los ceros adelante cuentan (`012` y `12` son distintas).
 - Un ternero necesita sexo. La madre es opcional, pero tiene que estar cargada como Vaca o Vaca vieja.
 - Al cambiar el tipo de un ternero, se conserva el vínculo con la madre.
 - Un animal puede tener varios problemas a la vez, cada uno con su fecha. Los resueltos quedan en la historia.
 - "Vaquillona para el año siguiente" se elige a mano.
 - Al mover un animal se guarda solo la ubicación nueva, no el recorrido.
-- Cada caravana tiene un color, además del número. El número no se puede repetir, aunque el color sea otro.
+- Cada caravana tiene un color, además del número. El número se puede repetir si el color es distinto. Al buscar un número repetido se muestran todos para elegir.
 - En "Tratamiento especial" se puede escribir el detalle.
 - Al ternero se le pueden cargar el padre (un Toro ya cargado), la fecha de nacimiento y los kilos al nacer. Es todo opcional y se conserva cuando crece.
 - "Dar de baja" pide el motivo: muerte o venta. En una venta, los kilos son obligatorios. El animal sale del stock y su ficha queda en "Bajas", desde donde se puede volver al stock.
