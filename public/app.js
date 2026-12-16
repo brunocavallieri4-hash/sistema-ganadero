@@ -444,7 +444,7 @@ function resultadoStock(lista, etapa) {
         <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td class="marca"><input type="checkbox" data-marcar="${a.id}" aria-label="Marcar ${esc(nombrar(a))}"></td><td>${chapaYColor(a)}</td>
           <td>${esc(a.tipo)}${a.tipo === 'Ternero' ? ` (${esc(a.sexo.toLowerCase())})` : ''}</td>${
             pesos ? `<td class="num">${a.peso === null ? '<span class="tenue">Sin pesar</span>' : kilos(a.peso)}</td><td class="num">${a.ganancia === null ? '' : gramos(a.ganancia)}</td><td>${llegada(a)}</td>` : ''}${
-            repro ? `<td>${esc(estadoTexto(a))}</td><td>${partoProbable(a)}</td>` : ''}${
+            repro ? `<td>${a.estado ? `<span class="estado" data-estado="${esc(a.estado)}">${esc(estadoTexto(a))}</span>` : ''}</td><td>${partoProbable(a)}</td>` : ''}${
             etapa ? '' : `<td>${esc(a.etapa)}</td>`}
           <td>${esc(a.campo)} / ${esc(a.potrero)}</td><td>${esc(a.color)}</td><td>${esc(a.raza)}</td>
           <td class="problema">${esc(a.problemasTexto)}</td></tr>`).join('')}</tbody>
@@ -571,7 +571,7 @@ function seccionReproductiva(a, hoy) {
     e.meses && `${num(e.meses, 1)} ${e.meses === 1 ? 'mes' : 'meses'}`].filter(Boolean).join(', ');
   const carga = !a.baja_motivo && (toro || esVientre(a));
   return `<section class="seccion"><h2>${toro ? 'Aptitud' : 'Estado reproductivo'}</h2>
-    ${a.estado ? `<p class="tipo">${esc(estadoTexto(a))}</p>` : ''}
+    ${a.estado ? `<p class="tipo"><span class="estado" data-estado="${esc(a.estado)}">${esc(estadoTexto(a))}</span></p>` : ''}
     ${a.parto_fecha ? `<p>Parto probable: ${partoProbable(a)}</p>` : ''}
     ${a.eventos.length ? `<ul class="lista">${a.eventos.toReversed().map((e) => `<li><div><strong>${esc(e.tipo === 'Aborto' ? 'Pérdida de preñez' : e.tipo)}</strong> <span class="tenue">${fecha(e.fecha)}</span>${
       detalle(e) ? `<br>${esc(detalle(e))}` : ''}${e.crias?.length ? `<br>${e.crias.map(chapa).join(' ')}` : ''}</div>
@@ -1001,6 +1001,7 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
   document.title = crear ? 'Crear empresa' : 'Entrar';
   vista.innerHTML = `
     <div class="ingreso">
+      <p class="sello sello-grande" aria-hidden="true"><span class="sello-chapa"></span>Rodeo</p>
       <h1>${crear ? 'Crear cuenta de empresa' : 'Entrar'}</h1>
       <form class="seccion" style="gap:18px">
         <div class="campo"><label for="nombre">Empresa</label><input id="nombre" name="nombre" required maxlength="60" autocomplete="username"></div>
