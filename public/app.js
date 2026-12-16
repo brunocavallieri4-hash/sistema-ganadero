@@ -1,8 +1,10 @@
-const $ = (sel, raiz = document) => raiz.querySelector(sel);
-const vista = $('#vista');
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+import { verCalculadora, verPrecios } from './calculadora.js';
+
+export const $ = (sel, raiz = document) => raiz.querySelector(sel);
+export const vista = $('#vista');
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const normalizar = (v) => v.replace(/\s+/g, '').toUpperCase();
-const fecha = (f) => (f ? f.split('-').reverse().join('/') : '');
+export const fecha = (f) => (f ? f.split('-').reverse().join('/') : '');
 const animales = (n) => (n === 1 ? 'animal' : 'animales');
 const MAX_FILAS = 300;
 
@@ -12,7 +14,7 @@ let filtros = {};
 let etapaActual = ''; // sistema en el que se está trabajando; vacío es todo el rodeo
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
 
-async function api(camino, metodo = 'GET', dato) {
+export async function api(camino, metodo = 'GET', dato) {
   let r;
   try {
     r = await fetch(`/api/${camino}`, {
@@ -37,7 +39,7 @@ async function api(camino, metodo = 'GET', dato) {
 }
 
 let relojAviso;
-function avisar(mensaje) {
+export function avisar(mensaje) {
   $('#aviso').textContent = mensaje;
   clearTimeout(relojAviso);
   relojAviso = setTimeout(() => { $('#aviso').textContent = ''; }, 4500);
@@ -89,7 +91,7 @@ const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.colo
 const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') : '');
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
-const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });
+export const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });
 const aSlug = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const linkStock = (etapa) => `#/stock${etapa ? `/${aSlug(etapa)}` : ''}`;
 const conPesos = (etapa) => etapa === 'Recría' || etapa === 'Engorde';
@@ -199,7 +201,7 @@ async function verInicio() {
           <h2>${esc(e)}</h2><p class="tenue">${textos[e]}</p>
           <p><span class="cantidad">${num(lista.length)}</span> ${animales(lista.length)}</p>
           <ul>${indicadores(e, lista).map(([n, v]) => `<li>${n} <strong>${v}</strong></li>`).join('')}</ul></a>
-        <div class="pie">${conPesos(e) ? `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>` : `<div class="acciones"><a class="boton" href="#/tacto">Tacto</a><a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a></div>`}</div></section>`;
+        <div class="pie">${conPesos(e) ? `<div class="acciones"><a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>${e === 'Engorde' ? '<a class="boton" href="#/costos">Calcular costos</a>' : ''}</div>` : `<div class="acciones"><a class="boton" href="#/tacto">Tacto</a><a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a></div>`}</div></section>`;
     }).join('')}</div>
     ${porHacer.length ? `<section class="seccion"><h2>Sanidad por hacer</h2><ul class="lista">${porHacer.map((g) => `<li>
       <div><strong>${esc(nombreClave(g.clave))}</strong><br>${num(g.cuantos)} ${animales(g.cuantos)}. ${vence(g.proxima)}</div>
@@ -248,7 +250,7 @@ async function verStock(slug) {
     <p class="solo-impresion">${esc(empresa.nombre)}${etapa ? `, ${esc(etapa)}` : ''}, ${new Date().toLocaleDateString('es-AR')}</p>
     <div class="cabecera">
       <h1 class="total"><strong id="total"></strong> <span id="total-texto"></span></h1>
-      <div class="acciones"><button id="limpiar">Quitar filtros</button>${conPesos(etapa) ? `<a class="boton principal" href="#/pesar/${aSlug(etapa)}">Pesar</a>` : etapa ? '<a class="boton principal" href="#/tacto">Tacto</a>' : ''}<button id="imprimir">Imprimir</button><a class="boton" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
+      <div class="acciones"><button id="limpiar">Quitar filtros</button>${conPesos(etapa) ? `<a class="boton principal" href="#/pesar/${aSlug(etapa)}">Pesar</a>${etapa === 'Engorde' ? '<a class="boton" href="#/costos">Calcular costos</a>' : ''}` : etapa ? '<a class="boton principal" href="#/tacto">Tacto</a>' : ''}<button id="imprimir">Imprimir</button><a class="boton" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
     </div>
     ${etapa ? `<div class="indicadores"><dl>${indicadores(etapa, todos).map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>
       ${conPesos(etapa) ? `<form id="meta"><div class="campo"><label for="m-kilos">${etapa === 'Recría' ? 'Kilos para pasar a engorde' : 'Kilos para vender'}</label>
@@ -1036,7 +1038,7 @@ $('#salir').onclick = async () => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'inicio')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -1052,6 +1054,8 @@ async function navegar() {
     else if (ruta === 'bajas') await verBajas();
     else if (ruta === 'stock') await verStock(parametro);
     else if (ruta === 'tacto') await verTacto();
+    else if (ruta === 'costos') await verCalculadora();
+    else if (ruta === 'precios') await verPrecios();
     else if (ruta === 'pesar') await verPesar(parametro);
     else await verInicio();
     if (!vista.contains(document.activeElement)) vista.focus({ preventScroll: true });

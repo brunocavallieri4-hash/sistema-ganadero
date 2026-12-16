@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PARAMETROS, revisarValor } from './public/calculo.js';
 
 // Campos del PRD: los recibe la primera empresa que se crea. Las demás cargan los suyos.
 export const UBICACIONES_INICIALES = {
@@ -186,6 +187,7 @@ export function abrirRodeo(carpeta) {
       proxima TEXT,
       UNIQUE (animal_id, tratamiento, producto, fecha)
     );
+    CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS metas (etapa TEXT PRIMARY KEY, kilos REAL NOT NULL);
   `);
 
@@ -270,6 +272,10 @@ export function abrirRodeo(carpeta) {
     }
     return Object.fromEntries(campos);
   };
+
+  // Lo que la empresa cambió en la calculadora de engorde. Lo demás sale de las fuentes de precios.
+  const ajustes = () => Object.fromEntries(db.prepare('SELECT clave, valor FROM ajustes').all()
+    .map(({ clave, valor }) => [clave, clave === 'provincia' ? valor : Number(valor)]));
 
   function nombreDeLugar(valor, existentes, nombre) {
     const v = texto(valor).replace(/\s+/g, ' ');
@@ -525,6 +531,22 @@ export function abrirRodeo(carpeta) {
     ubicaciones,
     metas,
     productos,
+    ajustes,
+
+    ajustar({ clave, valor }) {
+      const c = texto(clave), v = texto(valor);
+      if (c !== 'provincia' && !Object.hasOwn(PARAMETROS, c)) throw new ErrorDeDatos('Ese dato no es de la calculadora.');
+      if (!v) {
+        db.prepare('DELETE FROM ajustes WHERE clave = ?').run(c);
+        return ajustes();
+      }
+      if (c !== 'provincia') {
+        const error = revisarValor(c, Number(v));
+        if (error) throw new ErrorDeDatos(error);
+      }
+      db.prepare('INSERT INTO ajustes (clave, valor) VALUES (?, ?) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor').run(c, v.slice(0, 40));
+      return ajustes();
+    },
 
     fijarMeta({ etapa, kilos }) {
       const e = elegir(etapa, ETAPAS_CON_META, 'el sistema');

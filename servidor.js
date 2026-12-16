@@ -7,12 +7,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { abrirCuentas } from './cuentas.js';
 import { ErrorDeDatos, hoy, LISTAS } from './datos.js';
 import { excelDeStock } from './excel.js';
+import { crearPrecios } from './precios.js';
 import { crearRespaldoGit } from './respaldo.js';
 
 const RAIZ = import.meta.dirname;
 const ARCHIVOS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/calculo.js': ['calculo.js', 'text/javascript; charset=utf-8'],
+  '/calculadora.js': ['calculadora.js', 'text/javascript; charset=utf-8'],
   '/estilo.css': ['estilo.css', 'text/css; charset=utf-8'],
 };
 
@@ -37,7 +40,7 @@ const COOKIE = 'rodeo_sesion';
 const DURACION_SESION = 12 * 60 * 60 * 1000;
 const resumen = (v) => createHash('sha256').update(String(v ?? '')).digest();
 
-export function crearServidor(cuentas, { estadoRespaldo = null, internet = null } = {}) {
+export function crearServidor(cuentas, { estadoRespaldo = null, internet = null, precios = null } = {}) {
   // internet = { dominio, codigoAlta }: publicado con HTTPS. Sin eso, solo atiende a esta computadora.
   // En memoria: al reiniciar el sistema hay que volver a entrar.
   const sesiones = new Map();
@@ -81,6 +84,8 @@ export function crearServidor(cuentas, { estadoRespaldo = null, internet = null 
     ['GET', /^\/api\/listas$/, () => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones(), metas: rodeo.metas(), productos: rodeo.productos() })],
     ['POST', /^\/api\/sanidad$/, async (_, req) => rodeo.registrarSanidad(await leerJson(req))],
     ['DELETE', /^\/api\/sanidad\/(\d+)$/, (id) => rodeo.quitarSanidad(id)],
+    ['GET', /^\/api\/calculadora$/, () => ({ precios: precios?.estado() ?? {}, propios: rodeo.ajustes() })],
+    ['PUT', /^\/api\/calculadora$/, async (_, req) => rodeo.ajustar(await leerJson(req))],
     ['PUT', /^\/api\/metas$/, async (_, req) => rodeo.fijarMeta(await leerJson(req))],
     ['POST', /^\/api\/eventos$/, async (_, req) => rodeo.registrarEvento(await leerJson(req))],
     ['DELETE', /^\/api\/eventos\/(\d+)$/, (id) => rodeo.quitarEvento(id)],
@@ -174,7 +179,10 @@ if (import.meta.main) {
     if (process.argv.includes('--abrir') && process.platform === 'win32') exec(`start "" "${direccion}"`);
   };
 
-  const cuentas = abrirCuentas(resolve(RAIZ, opcion('datos', internet ? CARPETA_DATOS : 'datos')));
+  const carpeta = resolve(RAIZ, opcion('datos', internet ? CARPETA_DATOS : 'datos'));
+  const cuentas = abrirCuentas(carpeta);
+  const precios = crearPrecios(carpeta);
+  const actualizarPrecios = () => precios.actualizar().catch((e) => console.error('No se pudieron actualizar los precios:', e.message));
   const respaldar = () => {
     try { cuentas.respaldar(); } catch (e) { console.error('No se pudo hacer el respaldo:', e.message); }
   };
@@ -183,7 +191,7 @@ if (import.meta.main) {
 
   // En internet o con otra carpeta de datos (pruebas) no se sube nada a GitHub.
   const github = internet || opcion('datos', null) ? null : crearRespaldoGit(RAIZ, cuentas);
-  const servidor = crearServidor(cuentas, { estadoRespaldo: github?.estado, internet });
+  const servidor = crearServidor(cuentas, { estadoRespaldo: github?.estado, internet, precios });
   servidor.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
       console.log(`El puerto ${puerto} ya está en uso: probablemente el sistema ya está abierto en ${direccion}`);
@@ -193,6 +201,8 @@ if (import.meta.main) {
   });
   // Sin HTTPS se expondrían las contraseñas: fuera del modo internet, solo atiende a esta computadora.
   servidor.listen(puerto, internet ? '0.0.0.0' : '127.0.0.1', () => {
+    actualizarPrecios();
+    setInterval(actualizarPrecios, 60 * 60 * 1000).unref();
     if (internet) return console.log(`Sistema ganadero publicado en https://${DOMINIO}`);
     console.log(`Sistema ganadero funcionando en ${direccion}`);
     console.log('Dejá esta ventana abierta mientras lo uses. Para cerrar el sistema, cerrala.');

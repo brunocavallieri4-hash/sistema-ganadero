@@ -45,6 +45,16 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - El aviso se va al registrar la aplicación siguiente. Cada vacuna se sigue por separado; un antiparasitario, baño o pour-on reemplaza al anterior aunque cambie el producto.
 - El Excel trae la hoja Sanidad con todo lo aplicado a los animales en stock.
 
+## Calculadora de engorde
+
+- En Engorde, botón "Calcular costos". Cargá animales, peso de compra y peso de venta: el resto ya viene completo y se puede cambiar.
+- Sigue las fórmulas de la planilla Engorde_Simulador. Es una estimación: no incluye impuestos ni intereses.
+- Lo que cambies queda guardado para tu empresa. Borrá el dato o tocá "Volver a" para usar otra vez el de referencia.
+- El flete se cuenta una sola vez. Si pagás el de compra y el de venta, poné 2 en "Viajes a pagar".
+- **Lista de precios:** muestra cada precio con su fuente y su fecha, y aparte los datos que no tienen fuente pública.
+- **Actualización:** con el sistema abierto, consulta cada fuente una vez por día. Si una falla o publica un valor imposible, sigue con el último precio, avisa en la lista y reintenta a las tres horas.
+- El flete (AATHA) y el balanceado no se actualizan solos. El flete se cambia en `precios.js`.
+
 ## Descargar el stock
 
 En Stock, "Descargar stock completo" baja un Excel con tres hojas: el resumen por campo, potrero, color, raza y problemas, la lista de animales y las bajas. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".

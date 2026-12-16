@@ -363,3 +363,13 @@ test('sanidad: para varios, con próxima fecha y sin duplicar productos', () => 
   assert.throws(() => aplicar([a.id], 'Baño', -1), /futura/);
   assert.throws(() => aplicar([], 'Baño', 0), /al menos un animal/);
 });
+
+test('calculadora: guarda solo lo que cambia la empresa', () => {
+  assert.deepEqual(rodeo.ajustes(), {});
+  rodeo.ajustar({ clave: 'maiz', valor: 225100 });
+  rodeo.ajustar({ clave: 'provincia', valor: 'Santa Fe' });
+  assert.deepEqual(rodeo.ajustes(), { maiz: 225100, provincia: 'Santa Fe' });
+  assert.deepEqual(rodeo.ajustar({ clave: 'maiz', valor: null }), { provincia: 'Santa Fe' });
+  assert.throws(() => rodeo.ajustar({ clave: 'pesoVenta', valor: 5 }), /entre 100 y 900/);
+  assert.throws(() => rodeo.ajustar({ clave: 'toString', valor: 5 }), /no es de la calculadora/);
+});

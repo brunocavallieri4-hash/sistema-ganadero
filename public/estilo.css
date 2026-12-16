@@ -189,6 +189,21 @@ dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 8p
 .grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 18px; }
 .formulario #caravana { font: 600 1.5rem var(--numeros); }
 
+/* Calculadora de engorde */
+.calculadora { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 28px 40px; align-items: start; }
+.calculadora input { font: 600 1.3rem var(--numeros); min-height: 52px; }
+.unidad { font-weight: 400; color: var(--tenue); }
+.resultado { background: var(--papel); border: 1px solid var(--linea); border-radius: 6px; padding: 20px; display: grid; gap: 6px; }
+.resultado .grande { font: 600 clamp(2.2rem, 8vw, 3.2rem)/1.05 var(--numeros); font-variant-numeric: tabular-nums; }
+.resultado dl { margin-top: 10px; border: 0; }
+.resultado dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 9px 0; border: 0; border-top: 1px solid var(--linea); }
+.ajustes[open] { display: grid; gap: 24px; }
+.ajustes summary { cursor: pointer; font: 600 1.25rem var(--numeros); padding: 12px 0; }
+.ajustes > .seccion { margin-top: 24px; }
+.grilla.angosta { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.precios td { vertical-align: top; }
+.precios td:nth-child(3) { min-width: 240px; }
+
 dialog { border: 0; border-radius: 6px; padding: 24px; max-width: min(440px, calc(100vw - 32px)); color: inherit; }
 dialog[open] { display: grid; gap: 16px; }
 dialog::backdrop { background: rgb(27 36 48 / .6); }
@@ -215,3 +230,5 @@ dialog::backdrop { background: rgb(27 36 48 / .6); }
 }
 .matriz .enlace { min-height: 28px; padding: 0; }
 .matriz thead th:not(:first-child) { width: 12%; }
+.campo small .enlace { min-height: 24px; padding: 0; }
+@media (max-width: 560px) { #detalle th, #detalle td { padding: 8px 6px; } #detalle .matriz th:first-child { min-width: 96px; } }
