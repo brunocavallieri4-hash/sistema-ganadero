@@ -87,6 +87,9 @@ export function crearServidor(cuentas, { estadoRespaldo = null, internet = null 
     ['GET', /^\/api\/animales\/(\d+)$/, (id) => rodeo.ficha(id)],
     ['PUT', /^\/api\/animales\/(\d+)$/, async (id, req) => rodeo.editar(id, await leerJson(req))],
     ['DELETE', /^\/api\/animales\/(\d+)$/, (id) => rodeo.eliminar(id)],
+    ['GET', /^\/api\/bajas$/, () => rodeo.listar({ deBaja: true })],
+    ['POST', /^\/api\/animales\/(\d+)\/baja$/, async (id, req) => rodeo.darDeBaja(id, await leerJson(req))],
+    ['DELETE', /^\/api\/animales\/(\d+)\/baja$/, (id) => rodeo.deshacerBaja(id)],
     ['POST', /^\/api\/animales\/(\d+)\/problemas$/, async (id, req) => rodeo.registrarProblema(id, await leerJson(req))],
     ['PUT', /^\/api\/problemas\/(\d+)\/resolver$/, (id) => rodeo.resolverProblema(id)],
     ['DELETE', /^\/api\/problemas\/(\d+)$/, (id) => rodeo.quitarProblema(id)],
@@ -126,7 +129,7 @@ export function crearServidor(cuentas, { estadoRespaldo = null, internet = null 
 
       if (req.method === 'GET' && camino === '/api/stock.xlsx') {
         const nombre = `Stock ${empresa.nombre.replace(/[^\p{L}\p{N} .-]/gu, '').replace(/ +/g, ' ')} ${hoy()}.xlsx`;
-        const contenido = excelDeStock(empresa.nombre, rodeo.listar(), rodeo.ubicaciones());
+        const contenido = excelDeStock(empresa.nombre, rodeo.listar(), rodeo.ubicaciones(), rodeo.listar({ deBaja: true }));
         res.writeHead(200, {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'Content-Disposition': `attachment; filename="stock.xlsx"; filename*=UTF-8''${encodeURIComponent(nombre)}`,

@@ -1,7 +1,8 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { abrirRodeo, hoy, UBICACIONES_INICIALES } from '../datos.js';
 
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 
 const vaca = (caravana, extra = {}) => ({
-  caravana, tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río', ...extra,
+  caravana, color_caravana: 'Amarillo', tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río', ...extra,
 });
 
 test('la caravana es única, sin importar espacios ni mayúsculas', () => {
@@ -107,4 +108,75 @@ test('potreros: no se repiten y no se quitan con animales adentro', () => {
   assert.throws(() => rodeo.quitarPotrero({ campo: 'Montes', potrero: 'Loma' }), /Hay 1 animal/);
   rodeo.editar(a.id, { potrero: 'U' });
   assert.ok(!rodeo.quitarPotrero({ campo: 'Montes', potrero: 'Loma' }).Montes.includes('Loma'));
+});
+
+test('la caravana lleva color', () => {
+  assert.throws(() => rodeo.crear(vaca('1', { color_caravana: '' })), /color de la caravana/);
+  assert.equal(rodeo.crear(vaca('1', { color_caravana: 'Azul' })).color_caravana, 'Azul');
+});
+
+test('solo el tratamiento especial guarda detalle', () => {
+  const a = rodeo.crear(vaca('1'));
+  rodeo.registrarProblema(a.id, { problema: 'Tratamiento especial', detalle: ' Antibiótico, 5 días ' });
+  rodeo.registrarProblema(a.id, { problema: 'Pérdida de preñez', detalle: 'x' });
+  assert.equal(rodeo.listar()[0].problemasTexto, 'Tratamiento especial: Antibiótico, 5 días, Pérdida de preñez');
+});
+
+test('ternero con padre, nacimiento y peso, todos opcionales', () => {
+  const toro = rodeo.crear(vaca('T1', { tipo: 'Toro' }));
+  rodeo.crear(vaca('V1'));
+  const ternero = (c, extra) => vaca(c, { tipo: 'Ternero', sexo: 'Macho', ...extra });
+  const t = rodeo.crear(ternero('1', { padre: 't1', madre: 'V1', fecha_nacimiento: '2026-01-05', peso_nacer: '34,5' }));
+  assert.deepEqual([t.padre.caravana, t.madre.caravana, t.fecha_nacimiento, t.peso_nacer], ['T1', 'V1', '2026-01-05', 34.5]);
+  assert.equal(rodeo.crear(ternero('2')).padre, null);
+  assert.throws(() => rodeo.crear(ternero('3', { padre: 'V1' })), /tiene que estar cargado como Toro/);
+  assert.throws(() => rodeo.crear(ternero('3', { peso_nacer: '340' })), /entre 5 y 100/);
+  assert.equal(rodeo.ficha(toro.id).hijos.length, 1);
+  assert.throws(() => rodeo.editar(toro.id, { tipo: 'Vaca' }), /tiene hijos/);
+  assert.equal(rodeo.editar(t.id, { tipo: 'Toro' }).peso_nacer, 34.5);
+});
+
+test('bajas: salen del stock con motivo, conservan la ficha y se pueden deshacer', () => {
+  const a = rodeo.crear(vaca('1', { fecha_compra: '2026-02-01' }));
+  const b = rodeo.crear(vaca('2'));
+  const hijo = rodeo.crear(vaca('3', { tipo: 'Ternero', sexo: 'Hembra', madre: '1' }));
+  assert.throws(() => rodeo.darDeBaja(a.id, { fecha: hoy() }), /Falta elegir el motivo/);
+  assert.throws(() => rodeo.darDeBaja(a.id, { motivo: 'Venta', fecha: hoy() }), /peso de venta/);
+  assert.throws(() => rodeo.darDeBaja(a.id, { motivo: 'Muerte', fecha: '2026-01-01' }), /anterior a la compra/);
+  assert.equal(rodeo.darDeBaja(a.id, { motivo: 'Venta', fecha: '2026-03-01', kilos: '412.5' }).baja_kilos, 412.5);
+  assert.equal(rodeo.darDeBaja(b.id, { motivo: 'Muerte', fecha: '2026-03-02', kilos: 300 }).baja_kilos, null);
+  assert.deepEqual(rodeo.listar().map((x) => x.caravana), ['3']);
+  assert.deepEqual(rodeo.listar({ deBaja: true }).map((x) => x.baja_motivo), ['Venta', 'Muerte']);
+  assert.equal(rodeo.ficha(hijo.id).madre.caravana, '1');
+  assert.throws(() => rodeo.editar(a.id, { potrero: 'U' }), /dada de baja/);
+  assert.throws(() => rodeo.eliminar(a.id), /dada de baja/);
+  assert.throws(() => rodeo.crear(vaca('1')), /dado de baja por venta/);
+  rodeo.editar(hijo.id, { potrero: 'U' });
+  rodeo.quitarPotrero({ campo: 'Montes', potrero: 'Río' });
+  assert.throws(() => rodeo.deshacerBaja(a.id), /ya no existe/);
+  rodeo.agregarPotrero({ campo: 'Montes', potrero: 'Río' });
+  assert.equal(rodeo.deshacerBaja(a.id).baja_motivo, null);
+  assert.equal(rodeo.listar().length, 2);
+});
+
+test('una base anterior se actualiza sin perder datos y deja una copia previa', () => {
+  const dir = join(carpeta, 'vieja');
+  mkdirSync(dir);
+  const db = new DatabaseSync(join(dir, 'ganado.db'));
+  db.exec(`CREATE TABLE animales (id INTEGER PRIMARY KEY, caravana TEXT NOT NULL UNIQUE, tipo TEXT NOT NULL, sexo TEXT NOT NULL,
+      color TEXT NOT NULL, raza TEXT NOT NULL, campo TEXT NOT NULL, potrero TEXT NOT NULL, origen TEXT NOT NULL DEFAULT '',
+      fecha_compra TEXT, madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL);
+    CREATE TABLE problemas (id INTEGER PRIMARY KEY, animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
+      problema TEXT NOT NULL, fecha TEXT NOT NULL, resuelto TEXT);
+    INSERT INTO animales VALUES (1, '50', 'Vaca', 'Hembra', 'Negro', 'Criolla', 'Montes', 'Río', 'Remate', NULL, NULL);
+    INSERT INTO problemas VALUES (1, 1, 'Tratamiento especial', '2026-01-01', NULL);`);
+  db.close();
+  const viejo = abrirRodeo(dir);
+  try {
+    viejo.agregarPotrero({ campo: 'Montes', potrero: 'U' });
+    assert.equal(viejo.ficha(1).origen, 'Remate');
+    assert.equal(viejo.ficha(1).problemas[0].detalle, '');
+    assert.equal(viejo.editar(1, { potrero: 'U' }).color_caravana, null);
+    assert.ok(existsSync(join(dir, 'respaldos', `antes-de-actualizar-${hoy()}.db`)));
+  } finally { viejo.cerrar(); }
 });

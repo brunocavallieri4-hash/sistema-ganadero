@@ -19,7 +19,7 @@ test('sube los datos, no repite si no hay cambios, avisa si falla y se recupera'
   git('config', 'user.email', 'prueba@example.com');
   git('remote', 'add', 'origin', remoto);
 
-  const vaca = { tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' };
+  const vaca = { color_caravana: 'Amarillo', tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' };
   const cuentas = abrirCuentas(join(base, 'datos'));
   const empresa = await cuentas.crear({ nombre: 'La Prueba', clave: 'clave-de-prueba' });
   const rodeo = cuentas.rodeoDe(empresa.id);

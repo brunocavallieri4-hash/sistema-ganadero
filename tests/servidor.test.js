@@ -23,7 +23,7 @@ after(async () => {
 });
 
 const clave = 'clave-de-prueba';
-const vaca = (caravana) => ({ caravana, tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' });
+const vaca = (caravana) => ({ caravana, color_caravana: 'Amarillo', tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' });
 
 function cliente() {
   let cookie = '', id = '';

@@ -21,7 +21,7 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
 ## Descargar el stock
 
-En Stock, "Descargar stock completo" baja un Excel con dos hojas: el resumen por campo, potrero, color, raza y problemas, y la lista de animales. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".
+En Stock, "Descargar stock completo" baja un Excel con tres hojas: el resumen por campo, potrero, color, raza y problemas, la lista de animales y las bajas. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".
 
 ## Cargar los animales
 
@@ -49,11 +49,15 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 - Un animal puede tener varios problemas a la vez, cada uno con su fecha. Los resueltos quedan en la historia.
 - "Vaquillona para el año siguiente" se elige a mano.
 - Al mover un animal se guarda solo la ubicación nueva, no el recorrido.
-- Eliminar un animal borra su ficha: no hay registro de ventas ni muertes.
+- Cada caravana tiene un color, además del número. El número no se puede repetir, aunque el color sea otro.
+- En "Tratamiento especial" se puede escribir el detalle.
+- Al ternero se le pueden cargar el padre (un Toro ya cargado), la fecha de nacimiento y los kilos al nacer. Es todo opcional y se conserva cuando crece.
+- "Dar de baja" pide el motivo: muerte o venta. En una venta, los kilos son obligatorios. El animal sale del stock y su ficha queda en "Bajas", desde donde se puede volver al stock.
+- "Se cargó por error" borra la ficha sin dejar registro.
 
 ## Cambiar opciones
 
-Los tipos, colores, razas y problemas están al principio de `datos.js`. Se pueden agregar opciones; no quites ni renombres una que ya esté en uso. Después, reiniciá el sistema.
+Los tipos, colores, colores de caravana, razas y problemas están al principio de `datos.js`. Se pueden agregar opciones; no quites ni renombres una que ya esté en uso. Después, reiniciá el sistema.
 
 ## Pruebas
 

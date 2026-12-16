@@ -65,7 +65,7 @@ function libro(hojas) {
   ]);
 }
 
-export function excelDeStock(empresa, animales, ubicaciones) {
+export function excelDeStock(empresa, animales, ubicaciones, bajas) {
   const encabezado = (...t) => t.map((x) => celda(x, 'encabezado'));
   const encabezadoNumerico = (primero, ...t) => [celda(primero, 'encabezado'), ...t.map((x) => celda(x, 'encabezadoNumero'))];
   const contar = (lista) => [...LISTAS.tipos.map((t) => lista.filter((a) => a.tipo === t).length), lista.length];
@@ -89,12 +89,20 @@ export function excelDeStock(empresa, animales, ubicaciones) {
     ...bloque('Problemas en seguimiento', LISTAS.problemas, (a, o) => a.problemas.includes(o)),
   ];
   const detalle = [
-    encabezado('Caravana', 'Tipo', 'Sexo', 'Color', 'Raza', 'Campo', 'Potrero', 'Problemas', 'Madre', 'Origen de compra', 'Fecha de compra'),
-    ...animales.map((a) => [a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
-      a.problemas.join(', '), a.madre ?? '', a.origen, fechaCelda(a.fecha_compra)]),
+    encabezado('Caravana', 'Color de caravana', 'Tipo', 'Sexo', 'Color', 'Raza', 'Campo', 'Potrero', 'Problemas', 'Madre', 'Padre',
+      'Fecha de nacimiento', 'Kilos al nacer', 'Origen de compra', 'Fecha de compra'),
+    ...animales.map((a) => [a.caravana, a.color_caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
+      a.problemasTexto, a.madre, a.padre, fechaCelda(a.fecha_nacimiento), a.peso_nacer, a.origen, fechaCelda(a.fecha_compra)]
+      .map((v) => v ?? '')),
+  ];
+  const salidas = [
+    encabezado('Caravana', 'Color de caravana', 'Tipo', 'Motivo', 'Fecha', 'Kilos de venta', 'Color', 'Raza', 'Último campo', 'Último potrero'),
+    ...bajas.map((a) => [a.caravana, a.color_caravana, a.tipo, a.baja_motivo, fechaCelda(a.baja_fecha), a.baja_kilos,
+      a.color, a.raza, a.campo, a.potrero].map((v) => v ?? '')),
   ];
   return libro([
     { nombre: 'Resumen', filas: resumen, anchos: [27, 12, 18, 10, 12, 10, 10, 10], unaPagina: true },
-    { nombre: 'Animales', filas: detalle, anchos: [14, 30, 10, 16, 16, 14, 12, 34, 14, 26, 14], fijar: 1, filtro: `A1:K${detalle.length}` },
+    { nombre: 'Animales', filas: detalle, anchos: [14, 13, 30, 10, 16, 16, 14, 12, 40, 14, 14, 13, 10, 26, 13], fijar: 1, filtro: `A1:O${detalle.length}` },
+    { nombre: 'Bajas', filas: salidas, anchos: [14, 13, 30, 10, 13, 10, 16, 16, 14, 14], fijar: 1, filtro: `A1:J${salidas.length}` },
   ]);
 }

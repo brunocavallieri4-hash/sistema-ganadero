@@ -1,6 +1,8 @@
 // Base de datos y reglas del rodeo.
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // Campos del PRD: los recibe la primera empresa que se crea. Las demás cargan los suyos.
@@ -15,12 +17,18 @@ export const LISTAS = {
   tipos: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja', 'Ternero', 'Toro'],
   sexos: ['Hembra', 'Macho'],
   colores: ['Colorado', 'Negro', 'Pampa negro', 'Pampa colorado', 'Charolais'],
+  coloresCaravana: ['Amarillo', 'Blanco', 'Naranja', 'Rojo', 'Rosa', 'Verde', 'Celeste', 'Azul', 'Violeta', 'Negro'],
   razas: ['Bonsmara', 'Limangus', 'Aberdeen Angus', 'Criolla'],
   problemas: ['Tratamiento especial', 'Desternerada prematura', 'Pérdida de preñez'],
+  motivosBaja: ['Muerte', 'Venta'],
 };
 
 const TIPOS_MADRE = ['Vaca', 'Vaca vieja'];
+const CON_DETALLE = 'Tratamiento especial';
 const RESPALDOS_A_GUARDAR = 30;
+
+const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
+  'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id'];
 
 export class ErrorDeDatos extends Error {
   constructor(mensaje, estado = 400) {
@@ -48,6 +56,12 @@ function validarFecha(valor, nombre) {
   return f;
 }
 
+function validarKilos(valor, nombre, minimo, maximo) {
+  const n = Number(texto(valor).replace(',', '.'));
+  if (!(n >= minimo && n <= maximo)) throw new ErrorDeDatos(`${nombre} tiene que estar entre ${minimo} y ${maximo} kilos.`);
+  return Math.round(n * 10) / 10;
+}
+
 function elegir(valor, lista, nombre) {
   const v = texto(valor);
   if (!v) throw new ErrorDeDatos(`Falta elegir ${nombre}.`);
@@ -57,10 +71,16 @@ function elegir(valor, lista, nombre) {
 
 // Copia completa y consistente, aunque la base esté en uso.
 export function copiarBase(db, archivo) {
-  const temporal = `${archivo}.tmp`;
-  rmSync(temporal, { force: true });
-  db.prepare('VACUUM INTO ?').run(temporal);
-  renameSync(temporal, archivo);
+  // SQLite no puede escribir en rutas de más de 260 caracteres en Windows: se arma
+  // en la carpeta temporal y después se copia.
+  const temporal = join(tmpdir(), `rodeo-${randomUUID()}.db`);
+  try {
+    db.prepare('VACUUM INTO ?').run(temporal);
+    copyFileSync(temporal, `${archivo}.tmp`);
+    renameSync(`${archivo}.tmp`, archivo);
+  } finally {
+    rmSync(temporal, { force: true });
+  }
 }
 
 export function abrirRodeo(carpeta) {
@@ -98,9 +118,35 @@ export function abrirRodeo(carpeta) {
     );
   `);
 
+  // Bases creadas antes de estos datos: se agregan las columnas, con una copia previa.
+  const nuevas = {
+    animales: {
+      color_caravana: 'TEXT', padre_id: 'INTEGER REFERENCES animales(id) ON DELETE SET NULL',
+      fecha_nacimiento: 'TEXT', peso_nacer: 'REAL', baja_motivo: 'TEXT', baja_fecha: 'TEXT', baja_kilos: 'REAL',
+    },
+    problemas: { detalle: "TEXT NOT NULL DEFAULT ''" },
+  };
+  const faltan = Object.entries(nuevas).flatMap(([tabla, columnas]) => {
+    const tiene = db.prepare(`SELECT name FROM pragma_table_info('${tabla}')`).all().map((c) => c.name);
+    return Object.entries(columnas).filter(([c]) => !tiene.includes(c)).map(([c, tipo]) => `ALTER TABLE ${tabla} ADD COLUMN ${c} ${tipo};`);
+  });
+  if (faltan.length) {
+    if (db.prepare('SELECT 1 FROM animales LIMIT 1').get()) {
+      mkdirSync(join(carpeta, 'respaldos'), { recursive: true });
+      copiarBase(db, join(carpeta, 'respaldos', `antes-de-actualizar-${hoy()}.db`));
+    }
+    db.exec(`BEGIN; ${faltan.join(' ')} COMMIT;`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS animales_padre ON animales(padre_id)');
+
   const porId = (id) => {
     const a = db.prepare('SELECT * FROM animales WHERE id = ?').get(Number(id));
     if (!a) throw new ErrorDeDatos('Ese animal no existe o fue eliminado.', 404);
+    return a;
+  };
+  const enStock = (id) => {
+    const a = porId(id);
+    if (a.baja_motivo) throw new ErrorDeDatos(`La caravana ${a.caravana} está dada de baja. Para modificarla, primero volvela al stock.`, 409);
     return a;
   };
   const porCaravana = (c) => db.prepare('SELECT * FROM animales WHERE caravana = ?').get(c);
@@ -133,9 +179,13 @@ export function abrirRodeo(carpeta) {
     if (a.caravana.length > 30) throw new ErrorDeDatos('El número de caravana es demasiado largo.');
     const repetido = porCaravana(a.caravana);
     if (repetido && repetido.id !== previo?.id) {
-      throw new ErrorDeDatos(`Ya hay un animal con la caravana ${a.caravana}.`, 409);
+      throw new ErrorDeDatos(`Ya hay un animal con la caravana ${a.caravana}${
+        repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.`, 409);
     }
 
+    // Los animales cargados antes de que existiera este dato se pueden mover sin completarlo.
+    a.color_caravana = previo && !('color_caravana' in entrada) ? previo.color_caravana
+      : elegir(dato.color_caravana, LISTAS.coloresCaravana, 'el color de la caravana');
     a.tipo = elegir(dato.tipo, LISTAS.tipos, 'el tipo');
     a.color = elegir(dato.color, LISTAS.colores, 'el color');
     a.raza = elegir(dato.raza, LISTAS.razas, 'la raza');
@@ -156,36 +206,40 @@ export function abrirRodeo(carpeta) {
     a.origen = texto(dato.origen).slice(0, 200);
     a.fecha_compra = texto(dato.fecha_compra) ? validarFecha(dato.fecha_compra, 'La fecha de compra') : null;
 
-    a.madre_id = previo?.madre_id ?? null;
-    if ('madre' in entrada) {
-      const caravanaMadre = normalizarCaravana(entrada.madre);
-      if (!caravanaMadre) {
-        a.madre_id = null;
-      } else {
-        const madre = porCaravana(caravanaMadre);
-        if (!madre) throw new ErrorDeDatos(`No hay ningún animal con la caravana ${caravanaMadre}. Cargá primero a la madre.`);
-        if (madre.id === previo?.id) throw new ErrorDeDatos('Un animal no puede ser su propia madre.');
-        if (!TIPOS_MADRE.includes(madre.tipo)) {
-          throw new ErrorDeDatos(`La caravana ${madre.caravana} figura como ${madre.tipo}. Si ya parió, cambiale primero el tipo a Vaca.`);
-        }
-        a.madre_id = madre.id;
-      }
-    }
+    a.fecha_nacimiento = texto(dato.fecha_nacimiento) ? validarFecha(dato.fecha_nacimiento, 'La fecha de nacimiento') : null;
+    a.peso_nacer = texto(dato.peso_nacer) ? validarKilos(dato.peso_nacer, 'El peso al nacer', 5, 100) : null;
 
-    if (previo && !TIPOS_MADRE.includes(a.tipo)) {
-      const { n } = db.prepare('SELECT COUNT(*) n FROM animales WHERE madre_id = ?').get(previo.id);
-      if (n) throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser Vaca o Vaca vieja.`);
+    for (const [rol, tipos, ayuda] of [
+      ['madre', TIPOS_MADRE, 'Si ya parió, cambiale primero el tipo a Vaca.'],
+      ['padre', ['Toro'], 'El padre tiene que estar cargado como Toro.'],
+    ]) {
+      const clave = `${rol}_id`;
+      a[clave] = previo?.[clave] ?? null;
+      if (rol in entrada) {
+        const caravana = normalizarCaravana(entrada[rol]);
+        const otro = caravana ? porCaravana(caravana) : null;
+        if (caravana && !otro) throw new ErrorDeDatos(`No hay ningún animal con la caravana ${caravana}. Cargá primero ${rol === 'madre' ? 'a la madre' : 'al padre'}.`);
+        if (otro && otro.id === previo?.id) throw new ErrorDeDatos(`Un animal no puede ser su propi${rol === 'madre' ? 'a madre' : 'o padre'}.`);
+        if (otro && !tipos.includes(otro.tipo)) throw new ErrorDeDatos(`La caravana ${otro.caravana} figura como ${otro.tipo}. ${ayuda}`);
+        a[clave] = otro?.id ?? null;
+      }
+      if (previo && !tipos.includes(a.tipo) && db.prepare(`SELECT 1 FROM animales WHERE ${clave} = ?`).get(previo.id)) {
+        throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser ${tipos.join(' o ')}.`);
+      }
     }
     return a;
   }
+
+  const pariente = (id) => (id ? db.prepare('SELECT id, caravana, color_caravana FROM animales WHERE id = ?').get(id) : null);
 
   const ficha = (id) => {
     const a = porId(id);
     return {
       ...a,
-      madre: a.madre_id ? db.prepare('SELECT id, caravana, tipo FROM animales WHERE id = ?').get(a.madre_id) : null,
-      hijos: db.prepare('SELECT id, caravana, tipo, sexo FROM animales WHERE madre_id = ? ORDER BY id DESC').all(a.id),
-      problemas: db.prepare('SELECT id, problema, fecha, resuelto FROM problemas WHERE animal_id = ? ORDER BY resuelto IS NOT NULL, fecha DESC, id DESC').all(a.id),
+      madre: pariente(a.madre_id),
+      padre: pariente(a.padre_id),
+      hijos: db.prepare('SELECT id, caravana, color_caravana FROM animales WHERE madre_id = ? OR padre_id = ? ORDER BY id DESC').all(a.id, a.id),
+      problemas: db.prepare('SELECT id, problema, detalle, fecha, resuelto FROM problemas WHERE animal_id = ? ORDER BY resuelto IS NOT NULL, fecha DESC, id DESC').all(a.id),
     };
   };
 
@@ -205,7 +259,7 @@ export function abrirRodeo(carpeta) {
 
     quitarPotrero({ campo, potrero }) {
       const c = texto(campo), p = texto(potrero);
-      const { n } = db.prepare('SELECT COUNT(*) n FROM animales WHERE campo = ? AND potrero = ?').get(c, p);
+      const { n } = db.prepare('SELECT COUNT(*) n FROM animales WHERE campo = ? AND potrero = ? AND baja_motivo IS NULL').get(c, p);
       if (n) throw new ErrorDeDatos(`Hay ${n} ${n === 1 ? 'animal' : 'animales'} en ${c} / ${p}. Movelos antes de quitar el potrero.`, 409);
       if (!db.prepare('DELETE FROM potreros WHERE campo = ? AND potrero = ?').run(c, p).changes) {
         throw new ErrorDeDatos('Ese potrero ya no existe.', 404);
@@ -213,56 +267,88 @@ export function abrirRodeo(carpeta) {
       return ubicaciones();
     },
 
-    listar() {
+    // Animales en stock o, con deBaja, los que salieron.
+    listar({ deBaja = false } = {}) {
       const activos = new Map();
-      for (const p of db.prepare('SELECT animal_id, problema FROM problemas WHERE resuelto IS NULL ORDER BY id').all()) {
+      for (const p of db.prepare('SELECT animal_id, problema, detalle FROM problemas WHERE resuelto IS NULL ORDER BY id').all()) {
         if (!activos.has(p.animal_id)) activos.set(p.animal_id, []);
-        activos.get(p.animal_id).push(p.problema);
+        activos.get(p.animal_id).push(p);
       }
       return db.prepare(`SELECT a.id, a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
-        a.origen, a.fecha_compra, m.caravana AS madre
-        FROM animales a LEFT JOIN animales m ON m.id = a.madre_id`).all()
-        .map((a) => ({ ...a, problemas: activos.get(a.id) ?? [] }))
+        a.color_caravana, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer,
+        a.baja_motivo, a.baja_fecha, a.baja_kilos, m.caravana AS madre, p.caravana AS padre
+        FROM animales a LEFT JOIN animales m ON m.id = a.madre_id LEFT JOIN animales p ON p.id = a.padre_id
+        WHERE a.baja_motivo IS ${deBaja ? 'NOT NULL' : 'NULL'}`).all()
+        .map((a) => {
+          const suyos = activos.get(a.id) ?? [];
+          return {
+            ...a,
+            problemas: suyos.map((p) => p.problema),
+            problemasTexto: suyos.map((p) => (p.detalle ? `${p.problema}: ${p.detalle}` : p.problema)).join(', '),
+          };
+        })
         .sort((x, y) => x.caravana.localeCompare(y.caravana, 'es', { numeric: true }));
     },
 
     crear(entrada) {
       const a = validar(entrada, null);
       const r = db.prepare(`INSERT INTO animales
-        (caravana, tipo, sexo, color, raza, campo, potrero, origen, fecha_compra, madre_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero, a.origen, a.fecha_compra, a.madre_id);
+        (${COLUMNAS.join(', ')}) VALUES (${COLUMNAS.map(() => '?').join(', ')})`)
+        .run(...COLUMNAS.map((c) => a[c]));
       return ficha(r.lastInsertRowid);
     },
 
     editar(id, entrada) {
-      const previo = porId(id);
+      const previo = enStock(id);
       const a = validar(entrada, previo);
-      db.prepare(`UPDATE animales SET caravana = ?, tipo = ?, sexo = ?, color = ?, raza = ?, campo = ?,
-        potrero = ?, origen = ?, fecha_compra = ?, madre_id = ? WHERE id = ?`)
-        .run(a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero, a.origen, a.fecha_compra, a.madre_id, previo.id);
+      db.prepare(`UPDATE animales SET ${COLUMNAS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
+        .run(...COLUMNAS.map((c) => a[c]), previo.id);
       return ficha(previo.id);
     },
 
+    darDeBaja(id, { motivo, fecha, kilos }) {
+      const a = enStock(id);
+      const m = elegir(motivo, LISTAS.motivosBaja, 'el motivo');
+      const f = validarFecha(fecha, 'La fecha de la baja');
+      if ((a.fecha_compra && f < a.fecha_compra) || (a.fecha_nacimiento && f < a.fecha_nacimiento)) {
+        throw new ErrorDeDatos('La baja no puede ser anterior a la compra o al nacimiento del animal.');
+      }
+      const k = m === 'Venta' ? validarKilos(kilos, 'El peso de venta', 20, 2000) : null;
+      db.prepare('UPDATE animales SET baja_motivo = ?, baja_fecha = ?, baja_kilos = ? WHERE id = ?').run(m, f, k, a.id);
+      return ficha(a.id);
+    },
+
+    deshacerBaja(id) {
+      const a = porId(id);
+      if (!ubicaciones()[a.campo]?.includes(a.potrero)) {
+        throw new ErrorDeDatos(`${a.campo} / ${a.potrero} ya no existe. Agregalo en Campos y probá de nuevo.`, 409);
+      }
+      db.prepare('UPDATE animales SET baja_motivo = NULL, baja_fecha = NULL, baja_kilos = NULL WHERE id = ?').run(a.id);
+      return ficha(a.id);
+    },
+
+    // Solo para cargas por error: borra la ficha sin dejar registro.
     eliminar(id) {
-      db.prepare('DELETE FROM animales WHERE id = ?').run(porId(id).id);
+      db.prepare('DELETE FROM animales WHERE id = ?').run(enStock(id).id);
       return { ok: true };
     },
 
-    registrarProblema(id, { problema, fecha }) {
-      const a = porId(id);
+    registrarProblema(id, { problema, fecha, detalle }) {
+      const a = enStock(id);
       const p = elegir(problema, LISTAS.problemas, 'el problema');
       const f = validarFecha(fecha || hoy(), 'La fecha del problema');
       if (db.prepare('SELECT 1 FROM problemas WHERE animal_id = ? AND problema = ? AND resuelto IS NULL').get(a.id, p)) {
         throw new ErrorDeDatos(`"${p}" ya está en seguimiento para este animal.`, 409);
       }
-      db.prepare('INSERT INTO problemas (animal_id, problema, fecha) VALUES (?, ?, ?)').run(a.id, p, f);
+      const d = p === CON_DETALLE ? texto(detalle).slice(0, 500) : '';
+      db.prepare('INSERT INTO problemas (animal_id, problema, detalle, fecha) VALUES (?, ?, ?, ?)').run(a.id, p, d, f);
       return ficha(a.id);
     },
 
     resolverProblema(id) {
       const p = db.prepare('SELECT * FROM problemas WHERE id = ?').get(Number(id));
       if (!p) throw new ErrorDeDatos('Ese problema ya no existe.', 404);
+      enStock(p.animal_id);
       db.prepare('UPDATE problemas SET resuelto = COALESCE(resuelto, ?) WHERE id = ?').run(hoy(), p.id);
       return ficha(p.animal_id);
     },
@@ -270,6 +356,7 @@ export function abrirRodeo(carpeta) {
     quitarProblema(id) {
       const p = db.prepare('SELECT * FROM problemas WHERE id = ?').get(Number(id));
       if (!p) throw new ErrorDeDatos('Ese problema ya no existe.', 404);
+      enStock(p.animal_id);
       db.prepare('DELETE FROM problemas WHERE id = ?').run(p.id);
       return ficha(p.animal_id);
     },
@@ -280,7 +367,7 @@ export function abrirRodeo(carpeta) {
       const archivo = join(destino, `ganado-${hoy()}.db`);
       if (existsSync(archivo) || !db.prepare('SELECT 1 FROM animales UNION ALL SELECT 1 FROM potreros LIMIT 1').get()) return false;
       mkdirSync(destino, { recursive: true });
-      db.prepare('VACUUM INTO ?').run(archivo);
+      copiarBase(db, archivo);
       const copias = readdirSync(destino).filter((n) => /^ganado-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort();
       for (const vieja of copias.slice(0, -RESPALDOS_A_GUARDAR)) unlinkSync(join(destino, vieja));
       return true;
