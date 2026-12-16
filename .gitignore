@@ -1,0 +1,4 @@
+# La base en uso no se sube: se sube la copia de respaldo/ganado.db
+datos/
+datos-prueba/
+node_modules/

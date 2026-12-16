@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rodeo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 2h10v7l8 5v16H3V14l8-5z' fill='%23ffc916'/%3E%3Ccircle cx='16' cy='8' r='2.5' fill='%231b2430'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="barra">
+    <nav aria-label="Principal">
+      <a href="#/" data-nav="stock">Stock</a>
+      <a href="#/alta" data-nav="alta">Cargar animal</a>
+    </nav>
+    <form id="buscador" role="search">
+      <label for="buscar" class="oculto">Buscar por número de caravana</label>
+      <input id="buscar" type="search" placeholder="N.º de caravana" autocomplete="off" maxlength="30">
+      <button>Buscar</button>
+    </form>
+  </header>
+  <main id="vista" tabindex="-1"></main>
+  <footer id="respaldo"></footer>
+  <div id="aviso" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

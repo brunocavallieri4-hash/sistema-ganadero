@@ -1,0 +1,44 @@
+# Sistema ganadero
+
+Registro del rodeo por número de caravana: cuántos animales hay, dónde están y la ficha de cada uno.
+
+## Usarlo
+
+1. Doble clic en `Iniciar.cmd`. Se abre el navegador en http://localhost:4780.
+2. Dejá abierta la ventana negra mientras lo uses. Para cerrar el sistema, cerrala.
+
+Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
+
+Conviene cargar primero las vacas y después los terneros, así se pueden vincular con la madre.
+
+## Tus datos
+
+- Todo se guarda en `datos/ganado.db`. Para llevar el sistema a otra computadora, copiá la carpeta completa con el sistema cerrado.
+- Cada día de uso se guarda una copia en `datos/respaldos/` (quedan las últimas 30). Están en la misma computadora.
+- Para volver a una copia: cerrá el sistema y reemplazá `datos/ganado.db` por el respaldo, con ese mismo nombre.
+
+## Respaldo en GitHub
+
+- Con el sistema abierto, cada 5 minutos se sube una copia si hubo cambios, y también al iniciarlo. Al pie de la pantalla figura el último respaldo, o un aviso en rojo si falló.
+- Si no hay internet, el sistema funciona igual y la copia se sube cuando vuelve la conexión.
+- Si cerrás el sistema justo después de cargar algo, eso se sube la próxima vez que lo abras.
+- El repositorio tiene que seguir siendo **privado**: contiene los datos del rodeo.
+- Para recuperar todo en otra computadora: descargá el repositorio, creá la carpeta `datos` y copiá ahí `respaldo/ganado.db`. Las versiones anteriores están en el historial de ese archivo en GitHub.
+
+## Reglas
+
+- La caravana es única. Se ignoran espacios y mayúsculas; los ceros adelante cuentan (`012` y `12` son distintas).
+- Un ternero necesita sexo. La madre es opcional, pero tiene que estar cargada como Vaca o Vaca vieja.
+- Al cambiar el tipo de un ternero, se conserva el vínculo con la madre.
+- Un animal puede tener varios problemas a la vez, cada uno con su fecha. Los resueltos quedan en la historia.
+- "Vaquillona para el año siguiente" se elige a mano.
+- Al mover un animal se guarda solo la ubicación nueva, no el recorrido.
+- Eliminar un animal borra su ficha: no hay registro de ventas ni muertes.
+
+## Cambiar opciones
+
+Los potreros, tipos, colores, razas y problemas están al principio de `datos.js`. Se pueden agregar opciones; no quites ni renombres una que ya esté en uso. Después, reiniciá el sistema.
+
+## Pruebas
+
+`npm test`
