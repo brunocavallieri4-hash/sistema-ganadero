@@ -202,7 +202,7 @@ if (import.meta.main) {
   // Sin HTTPS se expondrían las contraseñas: fuera del modo internet, solo atiende a esta computadora.
   servidor.listen(puerto, internet ? '0.0.0.0' : '127.0.0.1', () => {
     actualizarPrecios();
-    setInterval(actualizarPrecios, 60 * 60 * 1000).unref();
+    setInterval(actualizarPrecios, 10 * 60 * 1000).unref();
     if (internet) return console.log(`Sistema ganadero publicado en https://${DOMINIO}`);
     console.log(`Sistema ganadero funcionando en ${direccion}`);
     console.log('Dejá esta ventana abierta mientras lo uses. Para cerrar el sistema, cerrala.');

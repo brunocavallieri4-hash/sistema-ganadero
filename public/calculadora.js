@@ -148,7 +148,7 @@ export async function verPrecios() {
   const { precios, propios } = await api('calculadora');
   const { valores, refs } = armarValores(propios, precios);
   const cuando = (p) => {
-    if (p.manual) return p.frecuencia;
+    if (p.manual) return `${p.frecuencia}.`;
     const visto = p.consultado ? new Date(p.consultado) : null;
     const hoy = visto?.toDateString() === new Date().toDateString();
     return `${visto ? `Consultado ${hoy ? 'hoy' : `el ${visto.toLocaleDateString('es-AR')}`}` : 'Verificado a mano el 16/12/2026'}. ${p.frecuencia}.`;
@@ -167,7 +167,7 @@ export async function verPrecios() {
   vista.innerHTML = `
     <div class="cabecera"><h1>Lista de precios</h1>
       <div class="acciones"><a class="boton principal" href="#/costos">Ir a la calculadora</a><button id="imprimir">Imprimir</button></div></div>
-    <p>El sistema consulta estas fuentes una vez por día, mientras está abierto. Cada precio cambia cuando la fuente publica uno nuevo.</p>
+    <p>Estas fuentes se consultan todos los días a partir de las 8. Cada precio cambia cuando la fuente publica uno nuevo.</p>
     <section class="seccion"><h2>Precios que usa la calculadora</h2><div class="tabla"><table class="precios">
       <thead><tr><th>Concepto</th><th class="num">Precio</th><th>De dónde sale</th><th>Fecha del precio</th></tr></thead>
       <tbody>${Object.entries(refs).map(([clave, r]) => {

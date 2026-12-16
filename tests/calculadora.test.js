@@ -114,6 +114,26 @@ test('si una fuente falla o publica un disparate, conserva el precio anterior y 
   assert.equal(pedidos(), antes + 3);
 }));
 
+test('la jornada empieza a las 8, y dos procesos comparten los precios', () => conPrecios({}, async ({ crear, pedidos, avanzar }) => {
+  const sistema = crear(), tarea = crear();
+  await tarea.actualizar();
+  const antes = pedidos();
+  await sistema.actualizar();
+  assert.equal(pedidos(), antes);
+  assert.ok(sistema.estado().maiz.consultado);
+  avanzar(24);
+  await sistema.actualizar();
+  assert.ok(pedidos() > antes);
+
+  const flete = { arranque: 280000, km: 5400, dato: new Date().toLocaleDateString('sv-SE'), url: 'https://ejemplo.com/aatha' };
+  assert.throws(() => tarea.fijarFlete({ ...flete, dato: '2026-01-01' }), /más nueva/);
+  assert.throws(() => tarea.fijarFlete({ ...flete, url: 'javascript:1' }), /https/);
+  assert.throws(() => tarea.fijarFlete({ ...flete, arranque: 99000000 }), /fuera de lo posible/);
+  tarea.fijarFlete(flete);
+  assert.deepEqual(sistema.estado().flete.valor, { arranque: 280000, km: 5400 });
+  assert.equal(sistema.estado().flete.url, flete.url);
+}));
+
 test('los valores iniciales están dentro de sus límites', () => {
   for (const [clave, [, , inicial, minimo, maximo]] of Object.entries(PARAMETROS)) {
     if (inicial !== null) assert.ok(inicial >= minimo && inicial <= maximo, clave);

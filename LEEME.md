@@ -52,8 +52,8 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - Lo que cambies queda guardado para tu empresa. Borrá el dato o tocá "Volver a" para usar otra vez el de referencia.
 - El flete se cuenta una sola vez. Si pagás el de compra y el de venta, poné 2 en "Viajes a pagar".
 - **Lista de precios:** muestra cada precio con su fuente y su fecha, y aparte los datos que no tienen fuente pública.
-- **Actualización:** con el sistema abierto, consulta cada fuente una vez por día. Si una falla o publica un valor imposible, sigue con el último precio, avisa en la lista y reintenta a las tres horas.
-- El flete (AATHA) y el balanceado no se actualizan solos. El flete se cambia en `precios.js`.
+- **Actualización:** todos los días a partir de las 8, con el sistema abierto o con la tarea programada "Actualizar precios del engorde" de la app Claude. A mano: `node actualizar-precios.js`. Si una falla o publica un valor imposible, sigue con el último precio, avisa en la lista y reintenta a las tres horas.
+- El flete (AATHA) lo busca la tarea programada, porque no tiene una página fija. El balanceado no se actualiza solo.
 
 ## Descargar el stock
 

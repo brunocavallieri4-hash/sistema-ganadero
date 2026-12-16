@@ -1,4 +1,4 @@
-// Precios de referencia para la calculadora de engorde. Se consultan una vez por día en fuentes públicas.
+// Precios de referencia para la calculadora de engorde. Se consultan una vez por día, desde las 8, en fuentes públicas.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hoy } from './datos.js';
@@ -136,7 +136,7 @@ const FUENTES = {
   flete: {
     nombre: 'Flete de hacienda', origen: 'Asociación Argentina de Transportadores de Hacienda (AATHA)',
     url: 'https://aireagro.com.ar/actualidad/transporte-de-hacienda-el-nuevo-cuadro-tarifario-pierde-por-varios-cuerpos-frente-a-la-inflacion/',
-    frecuencia: 'No se actualiza sola: AATHA no la publica en una página fija', vence: 180, manual: true,
+    frecuencia: 'La revisa la tarea diaria: AATHA no la publica en una página fija', vence: 180, limites: [500, 10000000], manual: true,
   },
 };
 
@@ -168,58 +168,69 @@ async function traerDeInternet(url, { pausa = 0, ...opciones } = {}) {
 
 export function crearPrecios(carpeta, { traer = traerDeInternet, ahora = Date.now } = {}) {
   const archivo = join(carpeta, 'precios.json');
-  let guardados = {};
-  try { guardados = JSON.parse(readFileSync(archivo, 'utf8')); } catch { /* primera vez */ }
-  const precios = {};
-  for (const id of Object.keys(FUENTES)) {
-    precios[id] = { ...INICIALES[id], consultado: null, intento: 0, error: null, ...(FUENTES[id].manual ? {} : guardados[id]) };
+  // El sistema y la tarea diaria comparten el archivo: se lee cada vez para no pisar lo que guardó el otro.
+  function cargar() {
+    let guardados = {};
+    try { guardados = JSON.parse(readFileSync(archivo, 'utf8')); } catch { /* primera vez */ }
+    return Object.fromEntries(Object.keys(FUENTES).map((id) =>
+      [id, { ...INICIALES[id], consultado: null, intento: 0, error: null, ...guardados[id] }]));
   }
-  const guardar = () => {
+  const guardar = (id, cambios) => {
+    const precios = cargar();
+    Object.assign(precios[id], cambios);
     mkdirSync(carpeta, { recursive: true });
     writeFileSync(`${archivo}.tmp`, JSON.stringify(precios, null, 1));
     renameSync(`${archivo}.tmp`, archivo);
   };
-  const diaDe = (ms) => new Date(ms).toLocaleDateString('sv-SE');
+  // La jornada empieza a las 8: lo consultado antes cuenta para el día anterior.
+  const jornada = (ms) => new Date(ms - 8 * 3600000).toLocaleDateString('sv-SE');
 
   // Un precio imposible casi siempre es un cambio en la página de origen: se conserva el anterior.
-  function revisar(id, nuevo) {
+  function revisar(id, nuevo, antes) {
     const [minimo, maximo] = FUENTES[id].limites;
     const ns = numeros(nuevo.valor);
     if (!ns.length || ns.some((n) => !(n >= minimo && n <= maximo))) throw new Error('La fuente publicó un valor fuera de lo posible.');
     if (!/^\d{4}-\d\d-\d\d$/.test(nuevo.dato)) throw new Error('La fuente no indica la fecha.');
-    const antes = precios[id];
     const salto = mediana(ns) / mediana(numeros(antes.valor));
     const meses = (Date.parse(nuevo.dato) - Date.parse(antes.dato)) / DIA / 30;
     if (meses < 2 && (salto > 1.6 || salto < 0.6)) throw new Error('El precio cambió demasiado de golpe: se mantiene el anterior.');
   }
 
-  async function recorrer() {
+  async function recorrer(reintentar) {
     for (const [id, leer] of Object.entries(LECTORES)) {
-      const p = precios[id];
-      if ((p.consultado && diaDe(p.consultado) === diaDe(ahora())) || ahora() - p.intento < REINTENTO) continue;
+      const p = cargar()[id];
+      if (p.consultado && jornada(p.consultado) === jornada(ahora())) continue;
+      if (!reintentar && ahora() - p.intento < REINTENTO) continue;
       const [abre, cierra] = FUENTES[id].horario ?? [0, 24];
       const hora = new Date(ahora()).getUTCHours();
       if (hora < abre || hora >= cierra) continue;
-      p.intento = ahora();
+      guardar(id, { intento: ahora() });
       try {
         const nuevo = await leer(traer);
-        revisar(id, nuevo);
-        Object.assign(p, nuevo, { consultado: ahora(), error: null });
+        revisar(id, nuevo, p);
+        guardar(id, { ...nuevo, consultado: ahora(), error: null });
       } catch (e) {
-        p.error = e.name === 'TimeoutError' || e.message === 'fetch failed' ? 'No se pudo conectar con la fuente.' : e.message;
+        guardar(id, { error: e.name === 'TimeoutError' || e.message === 'fetch failed' ? 'No se pudo conectar con la fuente.' : e.message });
       }
-      guardar();
     }
   }
 
   let enCurso = null;
   return {
-    estado: () => Object.fromEntries(Object.entries(precios).map(([id, p]) => {
-      const { nombre, origen, url, frecuencia, vence, manual = false } = FUENTES[id];
-      const { valor, dato, consultado, error } = p;
+    estado: () => Object.fromEntries(Object.entries(cargar()).map(([id, p]) => {
+      const { nombre, origen, frecuencia, vence, manual = false } = FUENTES[id];
+      const { valor, dato, consultado, error, url = FUENTES[id].url } = p;
       return [id, { nombre, origen, url, frecuencia, manual, valor, dato, consultado, error, viejo: ahora() - Date.parse(dato) > vence * DIA }];
     })),
     // Consulta lo que falte del día. Si una fuente falla, se reintenta a las tres horas.
-    actualizar: () => (enCurso ??= recorrer().finally(() => { enCurso = null; })),
+    actualizar: ({ reintentar = false } = {}) => (enCurso ??= recorrer(reintentar).finally(() => { enCurso = null; })),
+    fijarFlete({ arranque, km, dato, url }) {
+      if (!/^https:\/\/[^\s"<>]+$/.test(url ?? '')) throw new Error('Falta la dirección https de la publicación.');
+      if (!(arranque > km)) throw new Error('El arranque tiene que ser mayor que el precio por km.');
+      const antes = cargar().flete;
+      if (!(dato > antes.dato && dato <= hoy())) throw new Error('La fecha no es más nueva que la guardada.');
+      revisar('flete', { valor: { arranque, km }, dato }, antes);
+      guardar('flete', { valor: { arranque, km }, dato, url, consultado: ahora() });
+    },
   };
 }
