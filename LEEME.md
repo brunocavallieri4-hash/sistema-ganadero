@@ -37,6 +37,14 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - **Parto probable:** 283 días desde la inseminación, o según los meses del tacto. Con toro a campo dice "Desde", porque se cuenta desde que entró el toro. Es una estimación.
 - "Con cría al pie" dura hasta que el ternero pasa a Recría.
 
+## Sanidad
+
+- Vacuna, antiparasitario, baño o pour-on, con producto, dosis, fecha y próxima fecha.
+- **Varios animales:** marcalos en cualquier lista y tocá "Registrar sanidad". **Uno solo:** desde su ficha.
+- Con próxima fecha, el inicio avisa 30 días antes en "Sanidad por hacer". "Ver animales" muestra a cuáles les toca.
+- El aviso se va al registrar la aplicación siguiente. Cada vacuna se sigue por separado; un antiparasitario, baño o pour-on reemplaza al anterior aunque cambie el producto.
+- El Excel trae la hoja Sanidad con todo lo aplicado a los animales en stock.
+
 ## Descargar el stock
 
 En Stock, "Descargar stock completo" baja un Excel con tres hojas: el resumen por campo, potrero, color, raza y problemas, la lista de animales y las bajas. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".

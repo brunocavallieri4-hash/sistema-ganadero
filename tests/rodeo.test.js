@@ -333,3 +333,33 @@ test('un servicio a varios saltea los que no corresponden; uno solo explica el e
   rodeo.eliminar(toro.id);
   assert.deepEqual([rodeo.ficha(a.id).estado, rodeo.ficha(a.id).eventos[0].toro], ['Servida', null]);
 });
+
+test('sanidad: para varios, con próxima fecha y sin duplicar productos', () => {
+  const a = rodeo.crear(vaca('1'));
+  const b = rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Macho', fecha_nacimiento: haceDias(5) }));
+  const aplicar = (ids, tratamiento, dias, extra = {}) => rodeo.registrarSanidad({ ids, tratamiento, fecha: haceDias(dias), ...extra });
+  const r = aplicar([a.id, b.id], 'Vacuna', 30, { producto: 'Aftosa', dosis: '2 ml', proxima: haceDias(-10) });
+  assert.deepEqual([r.registrados, r.salteados.length], [1, 1]);
+  assert.match(r.salteados[0], /no había nacido/);
+  assert.deepEqual(rodeo.listar()[0].pendientes, [{ tratamiento: 'Vacuna', producto: 'Aftosa', proxima: haceDias(-10) }]);
+  // Otra vacuna no borra la pendiente; repetir la misma, sin próxima fecha, sí.
+  aplicar([a.id], 'Vacuna', 3, { producto: 'Brucelosis' });
+  assert.equal(rodeo.ficha(a.id).pendientes.length, 1);
+  aplicar([a.id], 'Vacuna', 1, { producto: ' AFTOSA ' });
+  assert.deepEqual(rodeo.ficha(a.id).pendientes, []);
+  assert.deepEqual(rodeo.productos(), ['Aftosa', 'Brucelosis']);
+  // Un antiparasitario distinto reemplaza al anterior.
+  aplicar([a.id], 'Antiparasitario', 60, { producto: 'Uno', proxima: haceDias(5) });
+  aplicar([a.id], 'Antiparasitario', 2, { producto: 'Otro', proxima: haceDias(-60) });
+  const f = rodeo.ficha(a.id);
+  assert.deepEqual(f.pendientes.map((p) => p.producto), ['Otro']);
+  assert.equal(rodeo.quitarSanidad(f.sanidad.find((s) => s.producto === 'Otro').id).pendientes[0].producto, 'Uno');
+  // Un registro atrasado no pisa al más nuevo.
+  aplicar([a.id], 'Baño', 1);
+  aplicar([a.id], 'Baño', 40, { proxima: haceDias(10) });
+  assert.ok(!rodeo.ficha(a.id).pendientes.some((p) => p.tratamiento === 'Baño'));
+  assert.throws(() => aplicar([a.id], 'Vacuna', 0), /qué vacuna/);
+  assert.throws(() => aplicar([a.id], 'Baño', 0, { proxima: hoy() }), /posterior/);
+  assert.throws(() => aplicar([a.id], 'Baño', -1), /futura/);
+  assert.throws(() => aplicar([], 'Baño', 0), /al menos un animal/);
+});

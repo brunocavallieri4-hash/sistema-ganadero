@@ -65,7 +65,7 @@ function libro(hojas) {
   ]);
 }
 
-export function excelDeStock(empresa, animales, ubicaciones, bajas) {
+export function excelDeStock(empresa, animales, ubicaciones, bajas, sanidad) {
   const encabezado = (...t) => t.map((x) => celda(x, 'encabezado'));
   const encabezadoNumerico = (primero, ...t) => [celda(primero, 'encabezado'), ...t.map((x) => celda(x, 'encabezadoNumero'))];
   const contar = (lista) => [...LISTAS.tipos.map((t) => lista.filter((a) => a.tipo === t).length), lista.length];
@@ -106,9 +106,14 @@ export function excelDeStock(empresa, animales, ubicaciones, bajas) {
     ...bajas.map((a) => [a.caravana, a.color_caravana, a.etapa, a.tipo, a.baja_motivo, fechaCelda(a.baja_fecha), a.baja_kilos,
       a.color, a.raza, a.campo, a.potrero].map((v) => v ?? '')),
   ];
+  const tratamientos = [
+    encabezado('Caravana', 'Color de caravana', 'Tipo', 'Tratamiento', 'Producto', 'Dosis', 'Fecha', 'Próxima fecha'),
+    ...sanidad.map((s) => [s.caravana, s.color_caravana, s.tipo, s.tratamiento, s.producto, s.dosis, fechaCelda(s.fecha), fechaCelda(s.proxima)].map((v) => v ?? '')),
+  ];
   return libro([
     { nombre: 'Resumen', filas: resumen, anchos: [27, 12, 18, 10, 12, 10, 10, 10, 10, 10], unaPagina: true },
     { nombre: 'Animales', filas: detalle, anchos: [14, 13, 14, 30, 10, 16, 16, 14, 12, 40, 18, 18, 13, 10, 26, 13, 10, 13, 12, 13, 15, 18], fijar: 1, filtro: `A1:V${detalle.length}` },
+    { nombre: 'Sanidad', filas: tratamientos, anchos: [14, 13, 30, 17, 26, 16, 13, 13], fijar: 1, filtro: `A1:H${tratamientos.length}` },
     { nombre: 'Bajas', filas: salidas, anchos: [14, 13, 14, 30, 10, 13, 10, 16, 16, 14, 14], fijar: 1, filtro: `A1:K${salidas.length}` },
   ]);
 }

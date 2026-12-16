@@ -27,6 +27,7 @@ export const LISTAS = {
   estadosVientre: ['Sin datos', 'Servida', 'Preñada', 'Vacía', 'Parida'],
   estadosToro: ['Sin revisar', 'Apto', 'No apto'],
   metodosServicio: ['Toro', 'Inseminación'],
+  tratamientos: ['Vacuna', 'Antiparasitario', 'Baño', 'Pour-on'],
 };
 
 // Qué resultados admite cada evento reproductivo.
@@ -90,13 +91,13 @@ export function hoy() {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 }
 
-function validarFecha(valor, nombre) {
+function validarFecha(valor, nombre, { futura = false } = {}) {
   const f = texto(valor);
   const d = new Date(`${f}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || isNaN(d) || d.toISOString().slice(0, 10) !== f) {
     throw new ErrorDeDatos(`${nombre} no es válida.`);
   }
-  if (f > hoy()) throw new ErrorDeDatos(`${nombre} no puede ser futura.`);
+  if (!futura && f > hoy()) throw new ErrorDeDatos(`${nombre} no puede ser futura.`);
   return f;
 }
 
@@ -175,6 +176,16 @@ export function abrirRodeo(carpeta) {
       UNIQUE (animal_id, tipo, fecha)
     );
     CREATE INDEX IF NOT EXISTS eventos_toro ON eventos(toro_id);
+    CREATE TABLE IF NOT EXISTS sanidad (
+      id INTEGER PRIMARY KEY,
+      animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
+      tratamiento TEXT NOT NULL,
+      producto TEXT NOT NULL DEFAULT '',
+      dosis TEXT NOT NULL DEFAULT '',
+      fecha TEXT NOT NULL,
+      proxima TEXT,
+      UNIQUE (animal_id, tratamiento, producto, fecha)
+    );
     CREATE TABLE IF NOT EXISTS metas (etapa TEXT PRIMARY KEY, kilos REAL NOT NULL);
   `);
 
@@ -439,6 +450,36 @@ export function abrirRodeo(carpeta) {
       toro_id = excluded.toro_id, meses = excluded.meses`).run(a.id, tipo, fecha, resultado, metodo, toroId, meses);
   }
 
+  // Lo que queda por repetir. Cada vacuna se sigue por separado; en el resto, la última aplicación
+  // reemplaza a la anterior aunque haya cambiado el producto. Espera las aplicaciones por fecha.
+  function sanidadPendiente(aplicaciones) {
+    const ultimas = new Map();
+    for (const s of aplicaciones) ultimas.set(s.tratamiento === 'Vacuna' ? `Vacuna|${s.producto}` : s.tratamiento, s);
+    return [...ultimas.values()].filter((s) => s.proxima)
+      .map(({ tratamiento, producto, proxima }) => ({ tratamiento, producto, proxima }))
+      .sort((x, y) => x.proxima.localeCompare(y.proxima));
+  }
+
+  const productos = () => db.prepare("SELECT DISTINCT producto FROM sanidad WHERE producto <> '' ORDER BY producto").all().map((p) => p.producto);
+
+  // Si son varios, saltea los que no corresponden y dice por qué. Con uno solo, el error se muestra entero.
+  function paraVarios(ids, accion) {
+    if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
+    const unicos = [...new Set(ids)];
+    return junto(() => {
+      const salteados = [];
+      for (const id of unicos) {
+        try {
+          accion(enStock(id));
+        } catch (e) {
+          if (unicos.length === 1 || !(e instanceof ErrorDeDatos)) throw e;
+          salteados.push(e.message);
+        }
+      }
+      return { registrados: unicos.length - salteados.length, salteados };
+    });
+  }
+
   const conCria = db.prepare(`SELECT DISTINCT madre_id FROM animales WHERE madre_id IS NOT NULL AND baja_motivo IS NULL
     AND tipo = 'Ternero' AND etapa = 'Reproducción'`);
 
@@ -461,12 +502,15 @@ export function abrirRodeo(carpeta) {
     const a = porId(id);
     const pesajes = db.prepare('SELECT id, fecha, kilos FROM pesajes WHERE animal_id = ? ORDER BY fecha').all(a.id);
     const eventos = eventosPorAnimal(a.id).get(a.id) ?? [];
+    const sanidad = db.prepare('SELECT id, tratamiento, producto, dosis, fecha, proxima FROM sanidad WHERE animal_id = ? ORDER BY fecha, id').all(a.id);
     return {
       ...a,
       ...evolucion(a, pesajes, metas()[a.etapa]),
       ...estadoReproductivo(a.tipo, eventos),
       con_cria: conCria.all().some((m) => m.madre_id === a.id),
       eventos,
+      sanidad: sanidad.toReversed(),
+      pendientes: sanidadPendiente(sanidad),
       pesajes,
       pases: db.prepare('SELECT de, a, fecha FROM pases WHERE animal_id = ? ORDER BY id').all(a.id),
       madre: pariente(a.madre_id),
@@ -480,6 +524,7 @@ export function abrirRodeo(carpeta) {
     ficha,
     ubicaciones,
     metas,
+    productos,
 
     fijarMeta({ etapa, kilos }) {
       const e = elegir(etapa, ETAPAS_CON_META, 'el sistema');
@@ -505,10 +550,39 @@ export function abrirRodeo(carpeta) {
       return ficha(p.animal_id);
     },
 
-    // Un evento para uno o varios animales. Si son varios, saltea los que no corresponden y dice por qué.
+    registrarSanidad({ ids, tratamiento, producto, dosis, fecha, proxima }) {
+      const t = elegir(tratamiento, LISTAS.tratamientos, 'el tratamiento');
+      const escrito = texto(producto).replace(/\s+/g, ' ').slice(0, 80);
+      if (t === 'Vacuna' && !escrito) throw new ErrorDeDatos('Falta indicar qué vacuna es.');
+      // El mismo producto escrito con otras mayúsculas o acentos no se duplica.
+      const p = productos().find((x) => x.localeCompare(escrito, 'es', { sensitivity: 'base' }) === 0) ?? escrito;
+      const f = validarFecha(fecha || hoy(), 'La fecha');
+      const sig = texto(proxima) ? validarFecha(proxima, 'La próxima fecha', { futura: true }) : null;
+      if (sig && sig <= f) throw new ErrorDeDatos('La próxima fecha tiene que ser posterior a la aplicación.');
+      return paraVarios(ids, (a) => {
+        if (a.fecha_nacimiento && f < a.fecha_nacimiento) throw new ErrorDeDatos(`La caravana ${nombrar(a)} todavía no había nacido en esa fecha.`);
+        // Repetir lo mismo el mismo día lo corrige.
+        db.prepare(`INSERT INTO sanidad (animal_id, tratamiento, producto, dosis, fecha, proxima) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (animal_id, tratamiento, producto, fecha) DO UPDATE SET dosis = excluded.dosis, proxima = excluded.proxima`)
+          .run(a.id, t, p, texto(dosis).slice(0, 80), f, sig);
+      });
+    },
+
+    quitarSanidad(id) {
+      const s = db.prepare('SELECT animal_id FROM sanidad WHERE id = ?').get(Number(id));
+      if (!s) throw new ErrorDeDatos('Ese registro ya no existe.', 404);
+      enStock(s.animal_id);
+      db.prepare('DELETE FROM sanidad WHERE id = ?').run(Number(id));
+      return ficha(s.animal_id);
+    },
+
+    // Aplicaciones de los animales en stock, de la más nueva a la más vieja.
+    historialSanitario: () => db.prepare(`SELECT a.caravana, a.color_caravana, a.tipo, s.tratamiento, s.producto, s.dosis, s.fecha, s.proxima
+      FROM sanidad s JOIN animales a ON a.id = s.animal_id WHERE a.baja_motivo IS NULL ORDER BY s.fecha DESC, s.id DESC`).all(),
+
+    // Un evento reproductivo para uno o varios animales.
     registrarEvento({ ids, tipo, fecha, resultado, metodo, toro, meses }) {
       const t = elegir(tipo, Object.keys(EVENTOS), 'el evento');
-      if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
       const dato = {
         tipo: t,
         fecha: validarFecha(fecha || hoy(), 'La fecha'),
@@ -521,19 +595,7 @@ export function abrirRodeo(carpeta) {
         dato.meses = Number(texto(meses).replace(',', '.'));
         if (!(dato.meses >= 1 && dato.meses <= 9)) throw new ErrorDeDatos('Los meses de preñez tienen que estar entre 1 y 9.');
       }
-      const unicos = [...new Set(ids)];
-      return junto(() => {
-        const salteados = [];
-        for (const id of unicos) {
-          try {
-            guardarEvento(enStock(id), dato);
-          } catch (e) {
-            if (unicos.length === 1 || !(e instanceof ErrorDeDatos)) throw e;
-            salteados.push(e.message);
-          }
-        }
-        return { registrados: unicos.length - salteados.length, salteados };
-      });
+      return paraVarios(ids, (a) => guardarEvento(a, dato));
     },
 
     quitarEvento(id) {
@@ -588,6 +650,7 @@ export function abrirRodeo(carpeta) {
       const metasActuales = metas();
       const pesajes = Map.groupBy(db.prepare('SELECT animal_id, fecha, kilos FROM pesajes ORDER BY fecha').all(), (p) => p.animal_id);
       const eventos = eventosPorAnimal();
+      const sanidad = Map.groupBy(db.prepare('SELECT animal_id, tratamiento, producto, proxima FROM sanidad ORDER BY fecha, id').all(), (s) => s.animal_id);
       const madresConCria = new Set(conCria.all().map((m) => m.madre_id));
       const activos = new Map();
       for (const p of db.prepare('SELECT animal_id, problema, detalle FROM problemas WHERE resuelto IS NULL ORDER BY id').all()) {
@@ -608,6 +671,7 @@ export function abrirRodeo(carpeta) {
             ...evolucion(a, pesajes.get(a.id) ?? [], metasActuales[a.etapa]),
             ...estadoReproductivo(a.tipo, eventos.get(a.id) ?? []),
             con_cria: madresConCria.has(a.id),
+            pendientes: sanidadPendiente(sanidad.get(a.id) ?? []),
             problemas: suyos.map((p) => p.problema),
             problemasTexto: suyos.map((p) => (p.detalle ? `${p.problema}: ${p.detalle}` : p.problema)).join(', '),
           };

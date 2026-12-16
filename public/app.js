@@ -114,6 +114,40 @@ const partoProbable = (a) => (!a.parto_fecha ? ''
 const estadoTexto = (a) => [a.estado, a.con_cria && 'con cría al pie'].filter(Boolean).join(', ');
 const tieneEstado = (a, filtro) => (filtro === '*parir' ? porParir(a) : filtro === '*cria' ? a.con_cria : a.estado === filtro);
 
+// Sanidad que toca repetir. Cada vacuna va por separado; el resto, por tratamiento.
+const claveSanidad = (p) => (p.tratamiento === 'Vacuna' ? `Vacuna|${p.producto}` : p.tratamiento);
+const nombreSanidad = (p) => [p.tratamiento, p.producto].filter(Boolean).join(' ');
+const nombreClave = (clave) => clave.replace('|', ' ');
+const toca = (p) => p.proxima <= dentroDe(30);
+const vence = (f) => `<span class="${f < dentroDe(0) ? 'problema' : ''}">${f < dentroDe(0) ? 'Atrasada' : 'Toca'}: ${fecha(f)}</span>`;
+const tieneSanidad = (a, filtro) => a.pendientes.some((p) => (filtro === '*atrasada' ? p.proxima < dentroDe(0)
+  : toca(p) && (filtro === '*30' || claveSanidad(p) === filtro)));
+
+function sanidadPorHacer(lista) {
+  const grupos = new Map();
+  for (const a of lista) {
+    for (const p of a.pendientes.filter(toca)) {
+      const g = grupos.get(claveSanidad(p)) ?? { clave: claveSanidad(p), cuantos: 0, proxima: p.proxima };
+      g.cuantos += 1;
+      if (p.proxima < g.proxima) g.proxima = p.proxima;
+      grupos.set(g.clave, g);
+    }
+  }
+  return [...grupos.values()].sort((x, y) => x.proxima.localeCompare(y.proxima));
+}
+
+const camposSanidad = () => `
+  <div class="linea-form">
+    <div class="campo"><label for="h-tratamiento">Tratamiento</label><select id="h-tratamiento" name="tratamiento" required>${opciones(listas.tratamientos, null, 'Elegir…')}</select></div>
+    <div class="campo"><label for="h-producto">Producto o vacuna</label><input id="h-producto" name="producto" list="h-productos" maxlength="80" autocomplete="off">
+      <datalist id="h-productos">${listas.productos.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
+  </div>
+  <div class="linea-form">
+    <div class="campo"><label for="h-dosis">Dosis (opcional)</label><input id="h-dosis" name="dosis" maxlength="80" autocomplete="off"></div>
+    <div class="campo"><label for="h-fecha">Fecha</label><input id="h-fecha" name="fecha" type="date" value="${dentroDe(0)}" max="${dentroDe(0)}" required></div>
+    <div class="campo"><label for="h-proxima">Próxima (opcional)</label><input id="h-proxima" name="proxima" type="date" min="${dentroDe(1)}"></div>
+  </div>`;
+
 // Busca una caravana escrita a mano o elegida de la lista con su color.
 function buscarEn(lista, valor, donde) {
   const escrito = normalizar(valor);
@@ -148,6 +182,7 @@ const faltanCampos = () => {
 async function verInicio() {
   if (faltanCampos()) return;
   const todos = await api('animales');
+  const porHacer = sanidadPorHacer(todos);
   const textos = {
     'Reproducción': 'Vacas, toros y terneros al pie',
     'Recría': 'Del destete al peso de engorde',
@@ -165,7 +200,16 @@ async function verInicio() {
           <p><span class="cantidad">${num(lista.length)}</span> ${animales(lista.length)}</p>
           <ul>${indicadores(e, lista).map(([n, v]) => `<li>${n} <strong>${v}</strong></li>`).join('')}</ul></a>
         <div class="pie">${conPesos(e) ? `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>` : `<div class="acciones"><a class="boton" href="#/tacto">Tacto</a><a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a></div>`}</div></section>`;
-    }).join('')}</div>`;
+    }).join('')}</div>
+    ${porHacer.length ? `<section class="seccion"><h2>Sanidad por hacer</h2><ul class="lista">${porHacer.map((g) => `<li>
+      <div><strong>${esc(nombreClave(g.clave))}</strong><br>${num(g.cuantos)} ${animales(g.cuantos)}. ${vence(g.proxima)}</div>
+      <button data-sanidad="${esc(g.clave)}" aria-label="Ver animales para ${esc(nombreClave(g.clave))}">Ver animales</button></li>`).join('')}</ul></section>` : ''}`;
+  vista.querySelectorAll('[data-sanidad]').forEach((b) => {
+    b.onclick = () => {
+      filtros = { sanidad: b.dataset.sanidad };
+      location.hash = '#/stock';
+    };
+  });
   vista.querySelectorAll('[data-alta]').forEach((l) => l.addEventListener('click', () => { etapaActual = l.dataset.alta; }));
 }
 
@@ -217,8 +261,13 @@ async function verStock(slug) {
       ${select('color', 'Color', opciones(listas.colores, null, 'Todos'))}
       ${select('raza', 'Raza', opciones(listas.razas, null, 'Todas'))}
       ${select('problema', 'Problemas', `<option value="">Todos los animales</option><option value="*">Con algún problema</option>${opciones(listas.problemas)}`)}
+      ${select('sanidad', 'Sanidad', `<option value="">Todos los animales</option><option value="*atrasada">Atrasada</option><option value="*30">Toca en 30 días</option>${
+        sanidadPorHacer(rodeo).map((g) => `<option value="${esc(g.clave)}">${esc(nombreClave(g.clave))}</option>`).join('')}`)}
     </div>
     <div id="resultado" class="seccion" style="gap:28px"></div>
+    <dialog id="dlg-sanidad" aria-labelledby="sanidad-titulo"><form class="seccion" style="gap:16px">
+      <h2 id="sanidad-titulo"></h2>${camposSanidad()}${cajaError}
+      <div class="acciones"><button class="principal">Registrar</button><button type="button" id="sanidad-no">Cancelar</button></div></form></dialog>
     <dialog id="dlg-servicio" aria-labelledby="servicio-titulo"><form class="seccion" style="gap:16px">
       <h2 id="servicio-titulo"></h2>${camposServicio(rodeo)}
       <div class="campo"><label for="s-fecha">Fecha</label><input id="s-fecha" name="fecha" type="date" value="${dentroDe(0)}" max="${dentroDe(0)}" required><small>Con toro a campo, el día que entró al lote.</small></div>
@@ -236,6 +285,7 @@ async function verStock(slug) {
       (!filtros.color_caravana || a.color_caravana === filtros.color_caravana) &&
       (!filtros.tipo || a.tipo === filtros.tipo) &&
       (!filtros.estado || tieneEstado(a, filtros.estado)) &&
+      (!filtros.sanidad || tieneSanidad(a, filtros.sanidad)) &&
       (!filtros.color || a.color === filtros.color) &&
       (!filtros.raza || a.raza === filtros.raza) &&
       (!filtros.problema || (filtros.problema === '*' ? a.problemas.length : a.problemas.includes(filtros.problema))));
@@ -266,6 +316,17 @@ async function verStock(slug) {
     $('#dar-servicio').hidden = etapa !== 'Reproducción' || !vientresMarcados().length;
   };
   const vientresMarcados = () => lista.filter((a) => marcados.has(a.id) && esVientre(a));
+  const sanidad = $('#dlg-sanidad');
+  $('#sanidad-no').onclick = () => sanidad.close();
+  alEnviar($('form', sanidad), async (f) => {
+    const { registrados, salteados } = await api('sanidad', 'POST', { ids: [...marcados], ...Object.fromEntries(f) });
+    sanidad.close();
+    listas = await api('listas');
+    // Los que se acaban de tratar ya no cumplen el filtro de pendientes.
+    delete filtros.sanidad;
+    await verStock(slug);
+    avisar(`${nombreSanidad(Object.fromEntries(f))} en ${num(registrados)} ${animales(registrados)}${salteados.length ? `. ${num(salteados.length)} sin registrar: ${salteados[0]}` : ''}`);
+  });
   const servicio = $('#dlg-servicio');
   $('#servicio-no').onclick = () => servicio.close();
   alEnviar($('form', servicio), async (f) => {
@@ -308,6 +369,18 @@ async function verStock(slug) {
     });
   }
   $('#resultado').onclick = (ev) => {
+    if (ev.target.id === 'dar-sanidad') {
+      $('#sanidad-titulo').textContent = `Sanidad para ${num(marcados.size)} ${animales(marcados.size)}`;
+      // Si se llegó desde un aviso, ya se sabe qué se va a aplicar.
+      if (filtros.sanidad && !filtros.sanidad.startsWith('*')) {
+        const [tratamiento, producto = ''] = filtros.sanidad.split('|');
+        $('#h-tratamiento').value = tratamiento;
+        $('#h-producto').value = producto;
+      }
+      $('.error', sanidad).hidden = true;
+      sanidad.showModal();
+      return;
+    }
     if (ev.target.id === 'dar-servicio') {
       const n = vientresMarcados().length;
       $('#servicio-titulo').textContent = `Servicio para ${num(n)} ${n === 1 ? 'vientre' : 'vientres'}`;
@@ -380,6 +453,7 @@ function resultadoStock(lista, etapa) {
         <label for="pase-etapa">Pasar a</label><select id="pase-etapa">${opciones(destinos, sugerida)}</select>
         <label class="tilde" id="c-tipo-pase"><input type="checkbox" id="pase-tipo" checked> Terneros: machos a Novillito, hembras a Vaquillona</label>
         <button class="principal">Pasar</button>
+        <button type="button" id="dar-sanidad">Registrar sanidad</button>
         <button type="button" id="dar-servicio" hidden>Registrar servicio</button>
       </form>
     </section>`;
@@ -595,6 +669,12 @@ function pintarFicha(a) {
             <div class="campo"><label for="k-fecha">Fecha</label><input id="k-fecha" name="fecha" type="date" value="${hoy}" max="${hoy}" required></div>
             <button class="principal">Guardar peso</button></div>${cajaError}</form>`}
         </section>
+        <section class="seccion"><h2>Sanidad</h2>
+          ${a.pendientes.length && !deBaja ? `<p>${a.pendientes.map((p) => `${esc(nombreSanidad(p))}. ${vence(p.proxima)}`).join('<br>')}</p>` : ''}
+          ${a.sanidad.length ? `<ul class="lista">${a.sanidad.map((s) => `<li><div><strong>${esc(nombreSanidad(s))}</strong> <span class="tenue">${fecha(s.fecha)}</span>${s.dosis ? `<br>Dosis: ${esc(s.dosis)}` : ''}</div>${
+            deBaja ? '' : `<button class="enlace" data-quitar-sanidad="${s.id}" aria-label="Borrar ${esc(nombreSanidad(s))} del ${fecha(s.fecha)}">Borrar</button>`}</li>`).join('')}</ul>` : '<p class="tenue">Sin tratamientos registrados.</p>'}
+          ${deBaja ? '' : `<form id="sanidad" class="seccion">${camposSanidad()}${cajaError}<div><button class="principal">Registrar sanidad</button></div></form>`}
+        </section>
         <section class="seccion"><h2>Problemas</h2>
           ${a.problemas.length ? `<ul class="lista">${a.problemas.map((p) => `<li>
             <div><span class="${p.resuelto ? '' : 'problema'}">${esc(p.problema)}</span><br>
@@ -662,6 +742,18 @@ function pintarFicha(a) {
       avisar('Registrado');
     });
   }
+  alEnviar($('#sanidad'), async (f) => {
+    await api('sanidad', 'POST', { ids: [a.id], ...Object.fromEntries(f) });
+    listas = await api('listas');
+    await verFicha(a.id);
+    avisar('Sanidad registrada');
+  });
+  vista.querySelectorAll('[data-quitar-sanidad]').forEach((b) => {
+    b.onclick = () => confirmar('¿Borrar este registro?', 'Usalo solo si se cargó por error. La próxima fecha se vuelve a calcular con lo que queda.', 'Borrar registro', async () => {
+      pintarFicha(await api(`sanidad/${b.dataset.quitarSanidad}`, 'DELETE'));
+      avisar('Registro borrado');
+    });
+  });
   vista.querySelectorAll('[data-quitar-evento]').forEach((b) => {
     b.onclick = () => confirmar('¿Borrar este registro?', 'El estado se vuelve a calcular con lo que queda. Usalo solo si se cargó por error.', 'Borrar registro', async () => {
       pintarFicha(await api(`eventos/${b.dataset.quitarEvento}`, 'DELETE'));
