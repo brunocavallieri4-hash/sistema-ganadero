@@ -14,7 +14,9 @@ export const UBICACIONES_INICIALES = {
 
 // Para agregar una opción (por ejemplo, una raza) alcanza con sumarla acá.
 export const LISTAS = {
-  tipos: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja', 'Ternero', 'Toro'],
+  // El orden es el recorrido del animal.
+  etapas: ['Reproducción', 'Recría', 'Engorde'],
+  tipos: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja', 'Ternero', 'Novillito', 'Novillo', 'Toro'],
   sexos: ['Hembra', 'Macho'],
   colores: ['Colorado', 'Negro', 'Pampa negro', 'Pampa colorado', 'Charolais'],
   coloresCaravana: ['Amarillo', 'Blanco', 'Naranja', 'Rojo', 'Rosa', 'Verde', 'Celeste', 'Azul', 'Violeta', 'Negro'],
@@ -24,11 +26,14 @@ export const LISTAS = {
 };
 
 const TIPOS_MADRE = ['Vaca', 'Vaca vieja'];
+const TIPOS_MACHO = ['Toro', 'Novillito', 'Novillo'];
+const ETAPAS_CON_META = ['Recría', 'Engorde'];
+const DIA = 86400000;
 const CON_DETALLE = 'Tratamiento especial';
 const RESPALDOS_A_GUARDAR = 30;
 
 const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
-  'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id'];
+  'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id', 'etapa'];
 
 // El número se puede repetir con otro color: los dos juntos identifican al animal.
 const TABLA_ANIMALES = `(
@@ -47,6 +52,7 @@ const TABLA_ANIMALES = `(
   peso_nacer REAL,
   madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
   padre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
+  etapa TEXT NOT NULL DEFAULT 'Reproducción',
   baja_motivo TEXT,
   baja_fecha TEXT,
   baja_kilos REAL,
@@ -127,6 +133,22 @@ export function abrirRodeo(carpeta) {
       potrero TEXT NOT NULL,
       UNIQUE (campo, potrero)
     );
+    CREATE TABLE IF NOT EXISTS pesajes (
+      id INTEGER PRIMARY KEY,
+      animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
+      fecha TEXT NOT NULL,
+      kilos REAL NOT NULL,
+      UNIQUE (animal_id, fecha)
+    );
+    CREATE TABLE IF NOT EXISTS pases (
+      id INTEGER PRIMARY KEY,
+      animal_id INTEGER NOT NULL REFERENCES animales(id) ON DELETE CASCADE,
+      de TEXT NOT NULL,
+      a TEXT NOT NULL,
+      fecha TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS pases_animal ON pases(animal_id);
+    CREATE TABLE IF NOT EXISTS metas (etapa TEXT PRIMARY KEY, kilos REAL NOT NULL);
   `);
 
   // Bases de versiones anteriores: se actualizan en una sola operación, con una copia previa.
@@ -134,6 +156,7 @@ export function abrirRodeo(carpeta) {
     animales: {
       color_caravana: 'TEXT', padre_id: 'INTEGER REFERENCES animales(id) ON DELETE SET NULL',
       fecha_nacimiento: 'TEXT', peso_nacer: 'REAL', baja_motivo: 'TEXT', baja_fecha: 'TEXT', baja_kilos: 'REAL',
+      etapa: "TEXT NOT NULL DEFAULT 'Reproducción'",
     },
     problemas: { detalle: "TEXT NOT NULL DEFAULT ''" },
   };
@@ -238,6 +261,8 @@ export function abrirRodeo(carpeta) {
         repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.${
         repetido.color_caravana ? '' : ' Cargale primero el color para poder repetir el número.'}`, 409);
     }
+    // Después del alta, la etapa solo cambia con un pase, para que quede en la historia.
+    a.etapa = previo ? previo.etapa : elegir(dato.etapa ?? LISTAS.etapas[0], LISTAS.etapas, 'el sistema');
     a.tipo = elegir(dato.tipo, LISTAS.tipos, 'el tipo');
     a.color = elegir(dato.color, LISTAS.colores, 'el color');
     a.raza = elegir(dato.raza, LISTAS.razas, 'la raza');
@@ -248,7 +273,7 @@ export function abrirRodeo(carpeta) {
     if (a.tipo === 'Ternero') {
       a.sexo = elegir(dato.sexo, LISTAS.sexos, 'el sexo');
     } else {
-      a.sexo = a.tipo === 'Toro' ? 'Macho' : 'Hembra';
+      a.sexo = TIPOS_MACHO.includes(a.tipo) ? 'Macho' : 'Hembra';
       if (previo?.tipo === 'Ternero' && previo.sexo !== a.sexo) {
         throw new ErrorDeDatos(
           `La caravana ${a.caravana} está cargada como ternero ${previo.sexo.toLowerCase()} y no puede pasar a ${a.tipo}. Si el sexo está mal, corregilo primero.`);
@@ -275,12 +300,61 @@ export function abrirRodeo(carpeta) {
     return a;
   }
 
+  const metas = () => Object.fromEntries(db.prepare('SELECT etapa, kilos FROM metas').all().map((m) => [m.etapa, m.kilos]));
+
+  // Último peso, ganancia diaria entre los dos últimos y fecha estimada de llegada a la meta.
+  // El peso al nacer sirve como punto de partida si hay un solo pesaje.
+  function evolucion(a, pesajes, meta) {
+    const ultimo = pesajes.at(-1);
+    if (!ultimo) return { peso: null, peso_fecha: null, ganancia: null, listo: false, fecha_meta: null };
+    const anterior = pesajes.at(-2) ?? (a.peso_nacer && a.fecha_nacimiento && a.fecha_nacimiento < ultimo.fecha
+      ? { fecha: a.fecha_nacimiento, kilos: a.peso_nacer } : null);
+    const ganancia = anterior
+      ? (ultimo.kilos - anterior.kilos) / ((Date.parse(ultimo.fecha) - Date.parse(anterior.fecha)) / DIA) : null;
+    const listo = Boolean(meta) && ultimo.kilos >= meta;
+    const dias = meta && !listo && ganancia > 0 ? Math.ceil((meta - ultimo.kilos) / ganancia) : null;
+    return {
+      peso: ultimo.kilos,
+      peso_fecha: ultimo.fecha,
+      ganancia: ganancia === null ? null : Math.round(ganancia * 1000) / 1000,
+      listo,
+      // Más de tres años es ruido de pesajes muy seguidos, no una proyección útil.
+      fecha_meta: dias && dias <= 1095 ? new Date(Date.parse(ultimo.fecha) + dias * DIA).toISOString().slice(0, 10) : null,
+    };
+  }
+
+  const guardarPeso = (a, kilos, fecha) => {
+    const f = validarFecha(fecha || hoy(), 'La fecha del pesaje');
+    const k = validarKilos(kilos, 'El peso', 5, 2000);
+    if (a.fecha_nacimiento && f < a.fecha_nacimiento) throw new ErrorDeDatos('El pesaje no puede ser anterior al nacimiento.');
+    // Repetir el pesaje del mismo día lo corrige.
+    db.prepare('INSERT INTO pesajes (animal_id, fecha, kilos) VALUES (?, ?, ?) ON CONFLICT (animal_id, fecha) DO UPDATE SET kilos = excluded.kilos')
+      .run(a.id, f, k);
+  };
+
+  // Todo o nada: si algo falla, no queda a medias.
+  function junto(accion) {
+    db.exec('BEGIN');
+    try {
+      const resultado = accion();
+      db.exec('COMMIT');
+      return resultado;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
   const pariente = (id) => (id ? db.prepare('SELECT id, caravana, color_caravana FROM animales WHERE id = ?').get(id) : null);
 
   const ficha = (id) => {
     const a = porId(id);
+    const pesajes = db.prepare('SELECT id, fecha, kilos FROM pesajes WHERE animal_id = ? ORDER BY fecha').all(a.id);
     return {
       ...a,
+      ...evolucion(a, pesajes, metas()[a.etapa]),
+      pesajes,
+      pases: db.prepare('SELECT de, a, fecha FROM pases WHERE animal_id = ? ORDER BY id').all(a.id),
       madre: pariente(a.madre_id),
       padre: pariente(a.padre_id),
       hijos: db.prepare('SELECT id, caravana, color_caravana FROM animales WHERE madre_id = ? OR padre_id = ? ORDER BY id DESC').all(a.id, a.id),
@@ -291,6 +365,50 @@ export function abrirRodeo(carpeta) {
   return {
     ficha,
     ubicaciones,
+    metas,
+
+    fijarMeta({ etapa, kilos }) {
+      const e = elegir(etapa, ETAPAS_CON_META, 'el sistema');
+      if (!texto(kilos)) db.prepare('DELETE FROM metas WHERE etapa = ?').run(e);
+      else {
+        db.prepare('INSERT INTO metas (etapa, kilos) VALUES (?, ?) ON CONFLICT (etapa) DO UPDATE SET kilos = excluded.kilos')
+          .run(e, validarKilos(kilos, 'La meta', 50, 1500));
+      }
+      return metas();
+    },
+
+    pesar(id, { kilos, fecha }) {
+      const a = enStock(id);
+      guardarPeso(a, kilos, fecha);
+      return ficha(a.id);
+    },
+
+    quitarPesaje(id) {
+      const p = db.prepare('SELECT animal_id FROM pesajes WHERE id = ?').get(Number(id));
+      if (!p) throw new ErrorDeDatos('Ese pesaje ya no existe.', 404);
+      enStock(p.animal_id);
+      db.prepare('DELETE FROM pesajes WHERE id = ?').run(Number(id));
+      return ficha(p.animal_id);
+    },
+
+    // Pasa uno o varios animales de sistema. Con actualizarTipo, los terneros cambian de categoría.
+    pasar({ ids, etapa, actualizarTipo }) {
+      const destino = elegir(etapa, LISTAS.etapas, 'el sistema');
+      if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
+      return junto(() => {
+        let pasados = 0;
+        for (const id of new Set(ids)) {
+          const a = enStock(id);
+          if (a.etapa === destino) continue;
+          const tipo = actualizarTipo && a.tipo === 'Ternero' && destino !== 'Reproducción'
+            ? (a.sexo === 'Macho' ? 'Novillito' : 'Vaquillona') : a.tipo;
+          db.prepare('UPDATE animales SET etapa = ?, tipo = ? WHERE id = ?').run(destino, tipo, a.id);
+          db.prepare('INSERT INTO pases (animal_id, de, a, fecha) VALUES (?, ?, ?, ?)').run(a.id, a.etapa, destino, hoy());
+          pasados += 1;
+        }
+        return { pasados };
+      });
+    },
 
     agregarPotrero({ campo, potrero }) {
       const lugares = ubicaciones();
@@ -314,13 +432,15 @@ export function abrirRodeo(carpeta) {
 
     // Animales en stock o, con deBaja, los que salieron.
     listar({ deBaja = false } = {}) {
+      const metasActuales = metas();
+      const pesajes = Map.groupBy(db.prepare('SELECT animal_id, fecha, kilos FROM pesajes ORDER BY fecha').all(), (p) => p.animal_id);
       const activos = new Map();
       for (const p of db.prepare('SELECT animal_id, problema, detalle FROM problemas WHERE resuelto IS NULL ORDER BY id').all()) {
         if (!activos.has(p.animal_id)) activos.set(p.animal_id, []);
         activos.get(p.animal_id).push(p);
       }
       return db.prepare(`SELECT a.id, a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
-        a.color_caravana, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer,
+        a.color_caravana, a.etapa, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer,
         a.baja_motivo, a.baja_fecha, a.baja_kilos, 
         m.caravana || COALESCE(' (' || m.color_caravana || ')', '') AS madre,
         p.caravana || COALESCE(' (' || p.color_caravana || ')', '') AS padre
@@ -330,6 +450,7 @@ export function abrirRodeo(carpeta) {
           const suyos = activos.get(a.id) ?? [];
           return {
             ...a,
+            ...evolucion(a, pesajes.get(a.id) ?? [], metasActuales[a.etapa]),
             problemas: suyos.map((p) => p.problema),
             problemasTexto: suyos.map((p) => (p.detalle ? `${p.problema}: ${p.detalle}` : p.problema)).join(', '),
           };
@@ -339,11 +460,14 @@ export function abrirRodeo(carpeta) {
     },
 
     crear(entrada) {
-      const a = validar(entrada, null);
-      const r = db.prepare(`INSERT INTO animales
-        (${COLUMNAS.join(', ')}) VALUES (${COLUMNAS.map(() => '?').join(', ')})`)
-        .run(...COLUMNAS.map((c) => a[c]));
-      return ficha(r.lastInsertRowid);
+      return junto(() => {
+        const a = validar(entrada, null);
+        const r = db.prepare(`INSERT INTO animales
+          (${COLUMNAS.join(', ')}) VALUES (${COLUMNAS.map(() => '?').join(', ')})`)
+          .run(...COLUMNAS.map((c) => a[c]));
+        if (texto(entrada.kilos)) guardarPeso(porId(r.lastInsertRowid), entrada.kilos);
+        return ficha(r.lastInsertRowid);
+      });
     },
 
     editar(id, entrada) {

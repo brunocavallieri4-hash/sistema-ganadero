@@ -84,25 +84,28 @@ export function excelDeStock(empresa, animales, ubicaciones, bajas) {
         ...potreros.map((p) => [`    ${p}`, ...contar(delCampo.filter((a) => a.potrero === p))])];
     }),
     fuerte(['Total', ...contar(animales)]),
+    ...bloque('Por sistema', LISTAS.etapas, (a, o) => a.etapa === o),
     ...bloque('Por color', LISTAS.colores, (a, o) => a.color === o),
     ...bloque('Por raza', LISTAS.razas, (a, o) => a.raza === o),
     ...bloque('Problemas en seguimiento', LISTAS.problemas, (a, o) => a.problemas.includes(o)),
   ];
   const detalle = [
-    encabezado('Caravana', 'Color de caravana', 'Tipo', 'Sexo', 'Color', 'Raza', 'Campo', 'Potrero', 'Problemas', 'Madre', 'Padre',
-      'Fecha de nacimiento', 'Kilos al nacer', 'Origen de compra', 'Fecha de compra'),
-    ...animales.map((a) => [a.caravana, a.color_caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
-      a.problemasTexto, a.madre, a.padre, fechaCelda(a.fecha_nacimiento), a.peso_nacer, a.origen, fechaCelda(a.fecha_compra)]
+    encabezado('Caravana', 'Color de caravana', 'Sistema', 'Tipo', 'Sexo', 'Color', 'Raza', 'Campo', 'Potrero', 'Problemas', 'Madre', 'Padre',
+      'Fecha de nacimiento', 'Kilos al nacer', 'Origen de compra', 'Fecha de compra',
+      'Último peso', 'Fecha del peso', 'Ganancia diaria (kg)', 'Llega a la meta'),
+    ...animales.map((a) => [a.caravana, a.color_caravana, a.etapa, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
+      a.problemasTexto, a.madre, a.padre, fechaCelda(a.fecha_nacimiento), a.peso_nacer, a.origen, fechaCelda(a.fecha_compra),
+      a.peso, fechaCelda(a.peso_fecha), a.ganancia, a.listo ? 'Listo' : fechaCelda(a.fecha_meta)]
       .map((v) => v ?? '')),
   ];
   const salidas = [
-    encabezado('Caravana', 'Color de caravana', 'Tipo', 'Motivo', 'Fecha', 'Kilos de venta', 'Color', 'Raza', 'Último campo', 'Último potrero'),
-    ...bajas.map((a) => [a.caravana, a.color_caravana, a.tipo, a.baja_motivo, fechaCelda(a.baja_fecha), a.baja_kilos,
+    encabezado('Caravana', 'Color de caravana', 'Sistema', 'Tipo', 'Motivo', 'Fecha', 'Kilos de venta', 'Color', 'Raza', 'Último campo', 'Último potrero'),
+    ...bajas.map((a) => [a.caravana, a.color_caravana, a.etapa, a.tipo, a.baja_motivo, fechaCelda(a.baja_fecha), a.baja_kilos,
       a.color, a.raza, a.campo, a.potrero].map((v) => v ?? '')),
   ];
   return libro([
-    { nombre: 'Resumen', filas: resumen, anchos: [27, 12, 18, 10, 12, 10, 10, 10], unaPagina: true },
-    { nombre: 'Animales', filas: detalle, anchos: [14, 13, 30, 10, 16, 16, 14, 12, 40, 18, 18, 13, 10, 26, 13], fijar: 1, filtro: `A1:O${detalle.length}` },
-    { nombre: 'Bajas', filas: salidas, anchos: [14, 13, 30, 10, 13, 10, 16, 16, 14, 14], fijar: 1, filtro: `A1:J${salidas.length}` },
+    { nombre: 'Resumen', filas: resumen, anchos: [27, 12, 18, 10, 12, 10, 10, 10, 10, 10], unaPagina: true },
+    { nombre: 'Animales', filas: detalle, anchos: [14, 13, 14, 30, 10, 16, 16, 14, 12, 40, 18, 18, 13, 10, 26, 13, 10, 13, 12, 13], fijar: 1, filtro: `A1:T${detalle.length}` },
+    { nombre: 'Bajas', filas: salidas, anchos: [14, 13, 14, 30, 10, 13, 10, 16, 16, 14, 14], fijar: 1, filtro: `A1:K${salidas.length}` },
   ]);
 }

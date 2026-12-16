@@ -25,7 +25,7 @@ async function leerJson(req) {
   req.setEncoding('utf8');
   for await (const parte of req) {
     cuerpo += parte;
-    if (cuerpo.length > 20000) throw new ErrorDeDatos('Demasiados datos.', 413);
+    if (cuerpo.length > 200000) throw new ErrorDeDatos('Demasiados datos.', 413);
   }
   let dato;
   try { dato = JSON.parse(cuerpo); } catch { /* se informa abajo */ }
@@ -78,7 +78,11 @@ export function crearServidor(cuentas, { estadoRespaldo = null, internet = null 
   };
 
   const rutasDe = (rodeo) => [
-    ['GET', /^\/api\/listas$/, () => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones() })],
+    ['GET', /^\/api\/listas$/, () => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones(), metas: rodeo.metas() })],
+    ['PUT', /^\/api\/metas$/, async (_, req) => rodeo.fijarMeta(await leerJson(req))],
+    ['POST', /^\/api\/pases$/, async (_, req) => rodeo.pasar(await leerJson(req))],
+    ['POST', /^\/api\/animales\/(\d+)\/pesajes$/, async (id, req) => rodeo.pesar(id, await leerJson(req))],
+    ['DELETE', /^\/api\/pesajes\/(\d+)$/, (id) => rodeo.quitarPesaje(id)],
     ['POST', /^\/api\/potreros$/, async (_, req) => rodeo.agregarPotrero(await leerJson(req))],
     ['DELETE', /^\/api\/potreros$/, async (_, req) => rodeo.quitarPotrero(await leerJson(req))],
     ['GET', /^\/api\/respaldo$/, () => estadoRespaldo],

@@ -19,6 +19,14 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - ¿Olvidaste la contraseña? Doble clic en `Cambiar clave.cmd`.
 - La contraseña protege la pantalla, no los archivos: quien use esta computadora puede abrir la carpeta `datos` o cambiar una contraseña.
 
+## Reproducción, recría y engorde
+
+- El inicio muestra los tres sistemas. Es el mismo animal que los recorre: al pasarlo conserva su ficha, sus padres y sus pesajes, y en "Recorrido" queda la fecha de cada pase.
+- **Pasar varios:** en la lista de un sistema, marcá los animales y elegí el destino. Si hay terneros, puede cambiar el tipo solo: machos a Novillito, hembras a Vaquillona. Para un macho que va a ser toro, destildalo.
+- **Pesar:** en Recría o Engorde, escribí la caravana, Enter, los kilos, Enter. Repetir el pesaje del mismo día lo corrige.
+- **Meta:** los kilos para pasar a engorde o para vender. Con la meta y los pesajes, el sistema estima cuándo llega cada animal.
+- La ganancia diaria sale de los dos últimos pesajes. Con uno solo, se usa el peso al nacer si está cargado. Es una estimación: supone que sigue ganando al mismo ritmo.
+
 ## Descargar el stock
 
 En Stock, "Descargar stock completo" baja un Excel con tres hojas: el resumen por campo, potrero, color, raza y problemas, la lista de animales y las bajas. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".

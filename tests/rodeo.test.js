@@ -202,3 +202,65 @@ test('el mismo número con otro color es otro animal, también como madre', () =
   assert.equal(rodeo.crear(ternero('12', '9')).madre.id, azul.id);
   assert.equal(rodeo.listar().find((a) => a.caravana === '12').madre, '9 (Azul)');
 });
+
+const haceDias = (n) => {
+  const d = new Date(`${hoy()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+
+test('sistemas: un pase conserva la ficha, queda en la historia y actualiza la categoría', () => {
+  rodeo.crear(vaca('M'));
+  const macho = rodeo.crear(vaca('1', { tipo: 'Ternero', sexo: 'Macho', madre: 'M' }));
+  const hembra = rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Hembra' }));
+  assert.equal(macho.etapa, 'Reproducción');
+  assert.deepEqual(rodeo.pasar({ ids: [macho.id, hembra.id, macho.id], etapa: 'Recría', actualizarTipo: true }), { pasados: 2 });
+  assert.deepEqual([rodeo.ficha(macho.id).tipo, rodeo.ficha(hembra.id).tipo], ['Novillito', 'Vaquillona']);
+  assert.deepEqual(rodeo.pasar({ ids: [macho.id], etapa: 'Recría' }), { pasados: 0 });
+  rodeo.editar(macho.id, { tipo: 'Novillo', etapa: 'Reproducción' });
+  rodeo.pasar({ ids: [macho.id], etapa: 'Engorde' });
+  const f = rodeo.ficha(macho.id);
+  assert.deepEqual(f.pases.map((p) => `${p.de}>${p.a}`), ['Reproducción>Recría', 'Recría>Engorde']);
+  assert.deepEqual([f.etapa, f.tipo, f.sexo, f.madre.caravana], ['Engorde', 'Novillo', 'Macho', 'M']);
+});
+
+test('un pase de varios es todo o nada', () => {
+  const a = rodeo.crear(vaca('1'));
+  const b = rodeo.crear(vaca('2'));
+  rodeo.darDeBaja(b.id, { motivo: 'Muerte', fecha: hoy() });
+  assert.throws(() => rodeo.pasar({ ids: [a.id, b.id], etapa: 'Engorde' }), /dada de baja/);
+  assert.equal(rodeo.ficha(a.id).etapa, 'Reproducción');
+  assert.throws(() => rodeo.pasar({ ids: [], etapa: 'Engorde' }), /al menos un animal/);
+});
+
+test('pesajes: ganancia diaria y proyección a la meta', () => {
+  const a = rodeo.crear(vaca('1', { tipo: 'Novillo', etapa: 'Engorde' }));
+  assert.equal(a.peso, null);
+  rodeo.fijarMeta({ etapa: 'Engorde', kilos: 420 });
+  rodeo.pesar(a.id, { kilos: 370, fecha: haceDias(30) });
+  assert.equal(rodeo.ficha(a.id).ganancia, null);
+  const f = rodeo.pesar(a.id, { kilos: 400, fecha: hoy() });
+  assert.deepEqual([f.peso, f.ganancia, f.listo, f.fecha_meta], [400, 1, false, haceDias(-20)]);
+  // Corregir el pesaje del día no agrega otro.
+  const c = rodeo.pesar(a.id, { kilos: 430, fecha: hoy() });
+  assert.deepEqual([c.pesajes.length, c.listo, c.fecha_meta], [2, true, null]);
+  const q = rodeo.quitarPesaje(c.pesajes[1].id);
+  assert.equal(q.peso, 370);
+  // Si baja de peso no hay fecha estimada.
+  assert.equal(rodeo.pesar(a.id, { kilos: 360 }).fecha_meta, null);
+  assert.equal(rodeo.listar()[0].peso, 360);
+  assert.deepEqual(rodeo.fijarMeta({ etapa: 'Engorde', kilos: '' }), {});
+  assert.throws(() => rodeo.fijarMeta({ etapa: 'Reproducción', kilos: 100 }), /no es una opción/);
+});
+
+test('el peso al nacer es el punto de partida del primer pesaje', () => {
+  const t = rodeo.crear(vaca('1', { tipo: 'Ternero', sexo: 'Macho', fecha_nacimiento: haceDias(100), peso_nacer: 35 }));
+  assert.equal(rodeo.pesar(t.id, { kilos: 125 }).ganancia, 0.9);
+  assert.throws(() => rodeo.pesar(t.id, { kilos: 50, fecha: haceDias(120) }), /anterior al nacimiento/);
+});
+
+test('un alta con kilos inválidos no deja el animal cargado', () => {
+  assert.throws(() => rodeo.crear(vaca('1', { etapa: 'Recría', kilos: 9000 })), /entre 5 y 2000/);
+  assert.equal(rodeo.listar().length, 0);
+  assert.equal(rodeo.crear(vaca('1', { etapa: 'Recría', kilos: '180' })).peso, 180);
+});

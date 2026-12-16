@@ -9,6 +9,7 @@ const MAX_FILAS = 300;
 let empresa;
 let listas;
 let filtros = {};
+let etapaActual = ''; // sistema en el que se está trabajando; vacío es todo el rodeo
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
 
 async function api(camino, metodo = 'GET', dato) {
@@ -88,16 +89,79 @@ const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.colo
 const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') : '');
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
+const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });
+const aSlug = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const linkStock = (etapa) => `#/stock${etapa ? `/${aSlug(etapa)}` : ''}`;
+const conPesos = (etapa) => etapa === 'Recría' || etapa === 'Engorde';
+const gramos = (g) => `${num(g * 1000)} g/día`;
+const llegada = (a) => (a.listo ? '<span class="listo">Listo</span>'
+  : a.fecha_meta ? (a.fecha_meta < new Date().toLocaleDateString('sv-SE') ? 'Volver a pesar' : fecha(a.fecha_meta)) : '');
+const promedio = (lista, clave) => {
+  const v = lista.map((a) => a[clave]).filter((x) => x !== null);
+  return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null;
+};
+
+// Lo que importa mirar en cada sistema.
+function indicadores(etapa, lista) {
+  const cuantos = (...tipos) => lista.filter((a) => tipos.includes(a.tipo)).length;
+  if (!conPesos(etapa)) {
+    return [['Vientres', num(cuantos('Vaca', 'Vaca vieja', 'Vaquillona', 'Vaquillona para el año siguiente'))],
+      ['Terneros', num(cuantos('Ternero'))], ['Con problemas', num(lista.filter((a) => a.problemas.length).length)]];
+  }
+  const peso = promedio(lista, 'peso'), ganancia = promedio(lista, 'ganancia');
+  return [['Peso promedio', peso === null ? 'Sin pesar' : kilos(Math.round(peso))],
+    ['Ganancia promedio', ganancia === null ? 'Faltan pesajes' : gramos(ganancia)],
+    [etapa === 'Recría' ? 'Listos para engorde' : 'Listos para vender', listas.metas[etapa] ? num(lista.filter((a) => a.listo).length) : 'Sin meta']];
+}
+
 const faltanCampos = () => {
   if (Object.keys(listas.ubicaciones).length) return false;
-  vista.innerHTML = `<h1>Stock</h1><div class="vacio"><p>Para empezar, cargá los campos y potreros de tu empresa.</p>
+  vista.innerHTML = `<h1>${esc(empresa.nombre)}</h1><div class="vacio"><p>Para empezar, cargá los campos y potreros de tu empresa.</p>
     <a class="boton principal" href="#/campos">Cargar campos</a></div>`;
   return true;
 };
 
-async function verStock() {
+async function verInicio() {
   if (faltanCampos()) return;
   const todos = await api('animales');
+  const textos = {
+    'Reproducción': 'Vacas, toros y terneros al pie',
+    'Recría': 'Del destete al peso de engorde',
+    'Engorde': 'Terminación hasta la venta',
+  };
+  vista.innerHTML = `
+    <div class="cabecera">
+      <h1>${esc(empresa.nombre)}</h1>
+      <div class="acciones"><a class="boton" href="#/stock">Ver todo el rodeo (${num(todos.length)})</a></div>
+    </div>
+    <div class="sistemas">${listas.etapas.map((e) => {
+      const lista = todos.filter((a) => a.etapa === e);
+      return `<section class="sistema"><a href="${linkStock(e)}">
+          <h2>${esc(e)}</h2><p class="tenue">${textos[e]}</p>
+          <p><span class="cantidad">${num(lista.length)}</span> ${animales(lista.length)}</p>
+          <ul>${indicadores(e, lista).map(([n, v]) => `<li>${n} <strong>${v}</strong></li>`).join('')}</ul></a>
+        <div class="pie">${conPesos(e) ? `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar</a>` : `<a class="boton" href="#/alta" data-alta="${esc(e)}">Cargar animal</a>`}</div></section>`;
+    }).join('')}</div>`;
+  vista.querySelectorAll('[data-alta]').forEach((l) => l.addEventListener('click', () => { etapaActual = l.dataset.alta; }));
+}
+
+async function verStock(slug) {
+  if (faltanCampos()) return;
+  const etapa = listas.etapas.find((e) => aSlug(e) === slug) ?? '';
+  // Cada sistema tiene otros tipos de animales: un filtro anterior lo mostraría vacío.
+  if (etapa && etapa !== etapaActual) filtros = {};
+  if (etapa) delete filtros.caravana;
+  etapaActual = etapa;
+  const rodeo = await api('animales');
+  const todos = rodeo.filter((a) => !etapa || a.etapa === etapa);
+  const solapas = `<nav class="solapas" aria-label="Sistemas">${['', ...listas.etapas].map((e) =>
+    `<a href="${linkStock(e)}"${e === etapa ? ' aria-current="page"' : ''}>${esc(e || 'Todo el rodeo')}</a>`).join('')}</nav>`;
+  if (rodeo.length && !todos.length) {
+    const previa = listas.etapas[listas.etapas.indexOf(etapa) - 1];
+    vista.innerHTML = `${solapas}<div class="vacio"><p>No hay animales en ${esc(etapa)}. ${previa ? `Marcá animales en ${esc(previa)} y pasalos acá, o cargá uno comprado.` : ''}</p>
+      <div class="acciones">${previa ? `<a class="boton principal" href="${linkStock(previa)}">Ir a ${esc(previa)}</a>` : ''}<a class="boton" href="#/alta">Cargar animal</a></div></div>`;
+    return;
+  }
   if (!todos.length) {
     vista.innerHTML = `<h1>Stock</h1>
       <div class="vacio"><p>Todavía no hay animales cargados. Empezá por las vacas: después vas a poder vincular cada ternero con su madre.</p>
@@ -112,11 +176,15 @@ async function verStock() {
       ps.map((p) => `<option value="${esc(`${c}|${p}`)}">${esc(c)} / ${esc(p)}</option>`).join('')}</optgroup>`).join('');
 
   vista.innerHTML = `
-    <p class="solo-impresion">${esc(empresa.nombre)}, ${new Date().toLocaleDateString('es-AR')}</p>
+    ${solapas}
+    <p class="solo-impresion">${esc(empresa.nombre)}${etapa ? `, ${esc(etapa)}` : ''}, ${new Date().toLocaleDateString('es-AR')}</p>
     <div class="cabecera">
       <h1 class="total"><strong id="total"></strong> <span id="total-texto"></span></h1>
-      <div class="acciones"><button id="limpiar">Quitar filtros</button><button id="imprimir">Imprimir</button><a class="boton principal" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
+      <div class="acciones"><button id="limpiar">Quitar filtros</button>${conPesos(etapa) ? `<a class="boton principal" href="#/pesar/${aSlug(etapa)}">Pesar</a>` : ''}<button id="imprimir">Imprimir</button><a class="boton" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
     </div>
+    ${etapa ? `<div class="indicadores"><dl>${indicadores(etapa, todos).map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      ${conPesos(etapa) ? `<form id="meta"><div class="campo"><label for="m-kilos">${etapa === 'Recría' ? 'Kilos para pasar a engorde' : 'Kilos para vender'}</label>
+        <input id="m-kilos" name="kilos" type="number" min="50" max="1500" step="1" inputmode="numeric" value="${esc(listas.metas[etapa])}"></div><button>Guardar meta</button>${cajaError}</form>` : ''}</div>` : ''}
     <div class="filtros" role="group" aria-label="Filtros">
       ${select('ubicacion', 'Ubicación', ubicaciones)}
       ${select('color_caravana', 'Caravana', opciones(listas.coloresCaravana, null, 'Todas'))}
@@ -127,10 +195,13 @@ async function verStock() {
     </div>
     <div id="resultado" class="seccion" style="gap:28px"></div>`;
 
+  const marcados = new Set();
+  let lista = [];
   const pintar = () => {
+    marcados.clear();
     vista.querySelectorAll('[data-filtro]').forEach((s) => { s.value = filtros[s.dataset.filtro] ?? ''; });
     const { campo, potrero } = separarUbicacion(filtros.ubicacion ?? '');
-    const lista = todos.filter((a) =>
+    lista = todos.filter((a) =>
       (!filtros.caravana || a.caravana.includes(filtros.caravana)) &&
       (!campo || a.campo === campo) && (!potrero || a.potrero === potrero) &&
       (!filtros.color_caravana || a.color_caravana === filtros.color_caravana) &&
@@ -142,9 +213,9 @@ async function verStock() {
     $('#total').textContent = lista.length.toLocaleString('es-AR');
     $('#total-texto').textContent = animales(lista.length) +
       (filtros.caravana ? ` con "${filtros.caravana}" en la caravana` : '') +
-      (hayFiltro ? `, de ${todos.length.toLocaleString('es-AR')} en total` : ' en stock');
+      (hayFiltro ? `, de ${todos.length.toLocaleString('es-AR')} en total` : etapa ? ` en ${etapa}` : ' en stock');
     $('#limpiar').hidden = !hayFiltro;
-    $('#resultado').innerHTML = lista.length ? resultadoStock(lista) :
+    $('#resultado').innerHTML = lista.length ? resultadoStock(lista, etapa) :
       `<div class="vacio"><p>Ningún animal coincide con ${filtros.caravana ? `la caravana ${esc(filtros.caravana)}` : 'estos filtros'}.</p>
       ${filtros.caravana ? `<a class="boton" href="#/alta/${encodeURIComponent(filtros.caravana)}">Cargar la caravana ${esc(filtros.caravana)}</a>` : ''}</div>`;
   };
@@ -155,6 +226,47 @@ async function verStock() {
   }));
   $('#limpiar').onclick = () => { filtros = {}; $('#buscar').value = ''; pintar(); };
   $('#imprimir').onclick = () => window.print();
+  const actualizarSeleccion = () => {
+    $('#seleccion').hidden = !marcados.size;
+    $('#cuantos').textContent = `${num(marcados.size)} ${marcados.size === 1 ? 'animal marcado' : 'animales marcados'}`;
+    $('#marcar-todos').checked = marcados.size === lista.length;
+    $('#marcar-todos').indeterminate = marcados.size > 0 && marcados.size < lista.length;
+    const hayTerneros = lista.some((a) => marcados.has(a.id) && a.tipo === 'Ternero');
+    $('#c-tipo-pase').hidden = !hayTerneros || $('#pase-etapa').value === 'Reproducción';
+  };
+  $('#resultado').addEventListener('change', (ev) => {
+    if (ev.target.id === 'marcar-todos') {
+      marcados.clear();
+      if (ev.target.checked) lista.forEach((a) => marcados.add(a.id));
+      vista.querySelectorAll('[data-marcar]').forEach((c) => { c.checked = ev.target.checked; });
+    } else if (ev.target.dataset.marcar) {
+      const id = Number(ev.target.dataset.marcar);
+      if (ev.target.checked) marcados.add(id); else marcados.delete(id);
+    }
+    actualizarSeleccion();
+  });
+  $('#resultado').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const boton = ev.target.querySelector('button');
+    const destino = $('#pase-etapa').value;
+    boton.disabled = true;
+    try {
+      const { pasados } = await api('pases', 'POST', { ids: [...marcados], etapa: destino, actualizarTipo: $('#pase-tipo').checked });
+      filtros = {};
+      await verStock(slug);
+      avisar(`${num(pasados)} ${animales(pasados)} ${pasados === 1 ? 'pasó' : 'pasaron'} a ${destino}`);
+    } catch (e) {
+      boton.disabled = false;
+      avisar(e.message);
+    }
+  });
+  if ($('#meta')) {
+    alEnviar($('#meta'), async (f) => {
+      listas.metas = await api('metas', 'PUT', { etapa, kilos: f.get('kilos') });
+      await verStock(slug);
+      avisar(listas.metas[etapa] ? 'Meta guardada' : 'Meta quitada');
+    });
+  }
   $('#resultado').onclick = (ev) => {
     const b = ev.target.closest('[data-ubicacion]');
     if (b) {
@@ -166,9 +278,13 @@ async function verStock() {
   pintar();
 }
 
-function resultadoStock(lista) {
+function resultadoStock(lista, etapa) {
+  const tipos = listas.tipos.filter((t) => lista.some((a) => a.tipo === t));
+  const pesos = conPesos(etapa);
+  const destinos = listas.etapas.filter((e) => e !== etapa);
+  const sugerida = listas.etapas[listas.etapas.indexOf(etapa) + 1] ?? destinos[0];
   const celda = (n) => `<td${n ? '' : ' class="cero"'}>${n}</td>`;
-  const fila = (grupo) => listas.tipos.map((t) => celda(grupo.filter((a) => a.tipo === t).length)).join('') + celda(grupo.length);
+  const fila = (grupo) => tipos.map((t) => celda(grupo.filter((a) => a.tipo === t).length)).join('') + celda(grupo.length);
   const nombre = (texto, valor) => `<th scope="row"><button class="enlace" data-ubicacion="${esc(valor)}">${esc(texto)}</button></th>`;
 
   const cuerpo = Object.entries(listas.ubicaciones).map(([campo, potreros]) => {
@@ -185,7 +301,7 @@ function resultadoStock(lista) {
   return `
     <section class="seccion"><h2>Dónde están</h2>
       <div class="tabla"><table class="matriz">
-        <thead><tr><th scope="col">Campo y potrero</th>${listas.tipos.map((t) => `<th scope="col">${esc(t)}</th>`).join('')}<th scope="col">Total</th></tr></thead>
+        <thead><tr><th scope="col">Campo y potrero</th>${tipos.map((t) => `<th scope="col">${esc(t)}</th>`).join('')}<th scope="col">Total</th></tr></thead>
         ${cuerpo}
         <tfoot><tr><th scope="row">Total</th>${fila(lista)}</tr></tfoot>
       </table></div>
@@ -193,14 +309,75 @@ function resultadoStock(lista) {
     <div class="resumenes">${resumen('Por color', listas.colores, 'color')}${resumen('Por raza', listas.razas, 'raza')}</div>
     <section class="seccion"><h2>Animales</h2>
       <div class="tabla"><table>
-        <thead><tr><th scope="col">Caravana</th><th scope="col">Tipo</th><th scope="col">Ubicación</th><th scope="col">Color</th><th scope="col">Raza</th><th scope="col">Problemas</th></tr></thead>
-        <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td>${chapaYColor(a)}</td>
-          <td>${esc(a.tipo)}${a.tipo === 'Ternero' ? ` (${esc(a.sexo.toLowerCase())})` : ''}</td>
+        <thead><tr><th class="marca"><input type="checkbox" id="marcar-todos" aria-label="Marcar todos"></th><th scope="col">Caravana</th><th scope="col">Tipo</th>${
+          pesos ? '<th scope="col" class="num">Peso</th><th scope="col" class="num">Ganancia</th><th scope="col">Llega a la meta</th>' : ''}${
+          etapa ? '' : '<th scope="col">Sistema</th>'}<th scope="col">Ubicación</th><th scope="col">Color</th><th scope="col">Raza</th><th scope="col">Problemas</th></tr></thead>
+        <tbody>${lista.slice(0, MAX_FILAS).map((a) => `<tr><td class="marca"><input type="checkbox" data-marcar="${a.id}" aria-label="Marcar ${esc(nombrar(a))}"></td><td>${chapaYColor(a)}</td>
+          <td>${esc(a.tipo)}${a.tipo === 'Ternero' ? ` (${esc(a.sexo.toLowerCase())})` : ''}</td>${
+            pesos ? `<td class="num">${a.peso === null ? '<span class="tenue">Sin pesar</span>' : kilos(a.peso)}</td><td class="num">${a.ganancia === null ? '' : gramos(a.ganancia)}</td><td>${llegada(a)}</td>` : ''}${
+            etapa ? '' : `<td>${esc(a.etapa)}</td>`}
           <td>${esc(a.campo)} / ${esc(a.potrero)}</td><td>${esc(a.color)}</td><td>${esc(a.raza)}</td>
           <td class="problema">${esc(a.problemasTexto)}</td></tr>`).join('')}</tbody>
       </table></div>
       ${lista.length > MAX_FILAS ? `<p class="tenue">Se muestran los primeros ${MAX_FILAS}. Usá los filtros para achicar la lista; los totales cuentan todos.</p>` : ''}
+      <form class="seleccion" id="seleccion" hidden>
+        <strong id="cuantos" aria-live="polite"></strong>
+        <label for="pase-etapa">Pasar a</label><select id="pase-etapa">${opciones(destinos, sugerida)}</select>
+        <label class="tilde" id="c-tipo-pase"><input type="checkbox" id="pase-tipo" checked> Terneros: machos a Novillito, hembras a Vaquillona</label>
+        <button class="principal">Pasar</button>
+      </form>
     </section>`;
+}
+
+/* ---------- Pesar ---------- */
+
+// Pensado para la manga: caravana, Enter, kilos, Enter, siguiente.
+async function verPesar(slug) {
+  const etapa = listas.etapas.find((e) => aSlug(e) === slug) ?? 'Engorde';
+  etapaActual = etapa;
+  const lista = (await api('animales')).filter((a) => a.etapa === etapa);
+  const hoy = new Date().toLocaleDateString('sv-SE');
+  const hechos = [];
+  vista.innerHTML = `
+    <h1>Pesar en ${esc(etapa)}</h1>
+    <form class="seccion pesada" style="max-width:640px">
+      <div class="linea-form">
+        <div class="campo"><label for="p-caravana">Caravana</label><input id="p-caravana" list="p-lista" autocomplete="off" maxlength="45" enterkeyhint="next">
+          <datalist id="p-lista">${lista.map((a) => `<option value="${esc(nombrar(a))}">`).join('')}</datalist></div>
+        <div class="campo"><label for="p-kilos">Kilos</label><input id="p-kilos" type="number" min="5" max="2000" step="0.1" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="campo"><label for="p-dia">Fecha</label><input id="p-dia" type="date" value="${hoy}" max="${hoy}" required></div>
+      </div>${cajaError}
+      <div class="acciones"><button class="principal">Guardar peso</button><a class="boton" href="${linkStock(etapa)}">Terminar</a></div>
+    </form>
+    <section class="seccion" id="hechos" hidden></section>`;
+
+  const buscar = () => {
+    const escrito = normalizar($('#p-caravana').value);
+    if (!escrito) throw new Error('Escribí el número de caravana.');
+    const hallados = lista.filter((a) => a.caravana === escrito || normalizar(nombrar(a)) === escrito);
+    if (!hallados.length) throw new Error(`No hay ninguna caravana ${escrito} en ${etapa}.`);
+    if (hallados.length > 1) throw new Error(`Hay más de una caravana ${escrito}: ${hallados.map(nombrar).join(', ')}. Elegí de la lista con su color.`);
+    return hallados[0];
+  };
+  alEnviar($('form', vista), async () => {
+    const a = buscar();
+    if (!$('#p-kilos').value) {
+      $('#p-kilos').focus();
+      return;
+    }
+    const f = await api(`animales/${a.id}/pesajes`, 'POST', { kilos: $('#p-kilos').value, fecha: $('#p-dia').value });
+    const previo = hechos.findIndex((h) => h.id === f.id);
+    if (previo >= 0) hechos.splice(previo, 1);
+    hechos.unshift(f);
+    $('#hechos').hidden = false;
+    $('#hechos').innerHTML = `<h2>${num(hechos.length)} ${hechos.length === 1 ? 'pesado' : 'pesados'}, promedio ${kilos(Math.round(promedio(hechos, 'peso')))}</h2>
+      <div class="tabla"><table><thead><tr><th scope="col">Caravana</th><th scope="col" class="num">Peso</th><th scope="col" class="num">Ganancia</th><th scope="col">Llega a la meta</th></tr></thead>
+      <tbody>${hechos.map((h) => `<tr><td>${chapaYColor(h)}</td><td class="num">${kilos(h.peso)}</td><td class="num">${h.ganancia === null ? '' : gramos(h.ganancia)}</td><td>${llegada(h)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#p-caravana').value = '';
+    $('#p-kilos').value = '';
+    $('#p-caravana').focus();
+  });
+  $('#p-caravana').focus();
 }
 
 /* ---------- Ficha ---------- */
@@ -224,6 +401,7 @@ function pintarFicha(a) {
       <div class="etiqueta" data-caravana="${esc(a.color_caravana)}"><h1><span class="oculto">Caravana </span>${esc(a.caravana)}</h1></div>
       <div>
         <p class="tipo">${esc(a.tipo)}</p>
+        <p>${deBaja ? 'Último sistema: ' : ''}${esc(a.etapa)}</p>
         <p>${deBaja ? 'Última ubicación: ' : ''}${esc(a.campo)} / ${esc(a.potrero)}</p>
         ${activos.length ? `<p class="problema">${activos.map((p) => esc(p.problema)).join(', ')}</p>` : ''}
       </div>
@@ -241,6 +419,7 @@ function pintarFicha(a) {
         ${dato('Color', esc(a.color))}
         ${dato('Raza', esc(a.raza))}
         ${dato('Compra', compra ? esc(compra) : '<span class="tenue">Sin datos de compra</span>')}
+        ${a.pases.length ? dato('Recorrido', [a.pases[0].de, ...a.pases.map((p) => `${p.a} (${fecha(p.fecha)})`)].map(esc).join(' → ')) : ''}
         ${dato('Nacimiento', nacimiento ? esc(nacimiento) : sinDato('Sin registrar'))}
         ${dato('Padre', a.padre ? chapa(a.padre) : sinDato('Sin registrar'))}
         ${dato('Madre', a.madre ? chapa(a.madre) : '<span class="tenue">Sin registrar</span>')}
@@ -253,6 +432,22 @@ function pintarFicha(a) {
             <button class="principal">Mover</button>
           </div>${cajaError}
         </form>`}
+        ${deBaja ? '' : `<form class="seccion" id="pasar"><h2>Pasar de sistema</h2>
+          <div class="linea-form">
+            <div class="campo"><label for="destino-etapa">Sistema</label><select id="destino-etapa" name="etapa">${opciones(listas.etapas.filter((e) => e !== a.etapa), listas.etapas[listas.etapas.indexOf(a.etapa) + 1])}</select></div>
+            <button class="principal">Pasar</button>
+          </div>
+          ${a.tipo === 'Ternero' ? `<label class="tilde"><input type="checkbox" name="actualizarTipo" checked> Cambiar el tipo a ${a.sexo === 'Macho' ? 'Novillito' : 'Vaquillona'}, salvo en Reproducción</label>` : ''}${cajaError}
+        </form>`}
+        <section class="seccion"><h2>Pesajes</h2>
+          ${a.peso === null ? '<p class="tenue">Sin pesajes registrados.</p>' : `<p>${[a.ganancia === null ? '' : `Ganancia: ${gramos(a.ganancia)}`, a.listo ? '<span class="listo">Llegó a la meta</span>' : a.fecha_meta ? `Llega a la meta: ${fecha(a.fecha_meta)}` : ''].filter(Boolean).join('. ')}</p>
+          <ul class="lista">${a.pesajes.toReversed().map((p) => `<li><span><strong>${kilos(p.kilos)}</strong> <span class="tenue">${fecha(p.fecha)}</span></span>${
+            deBaja ? '' : `<button class="enlace" data-quitar-peso="${p.id}" aria-label="Borrar pesaje del ${fecha(p.fecha)}">Borrar</button>`}</li>`).join('')}</ul>`}
+          ${deBaja ? '' : `<form id="pesaje" class="seccion"><div class="linea-form">
+            <div class="campo"><label for="k-kilos">Kilos</label><input id="k-kilos" name="kilos" type="number" min="5" max="2000" step="0.1" inputmode="decimal" required></div>
+            <div class="campo"><label for="k-fecha">Fecha</label><input id="k-fecha" name="fecha" type="date" value="${hoy}" max="${hoy}" required></div>
+            <button class="principal">Guardar peso</button></div>${cajaError}</form>`}
+        </section>
         <section class="seccion"><h2>Problemas</h2>
           ${a.problemas.length ? `<ul class="lista">${a.problemas.map((p) => `<li>
             <div><span class="${p.resuelto ? '' : 'problema'}">${esc(p.problema)}</span><br>
@@ -312,6 +507,21 @@ function pintarFicha(a) {
     return;
   }
 
+  alEnviar($('#pasar'), async (f) => {
+    await api('pases', 'POST', { ids: [a.id], etapa: f.get('etapa'), actualizarTipo: f.has('actualizarTipo') });
+    await verFicha(a.id);
+    avisar(`${a.caravana} pasó a ${f.get('etapa')}`);
+  });
+  alEnviar($('#pesaje'), async (f) => {
+    pintarFicha(await api(`animales/${a.id}/pesajes`, 'POST', Object.fromEntries(f)));
+    avisar('Peso guardado');
+  });
+  vista.querySelectorAll('[data-quitar-peso]').forEach((b) => {
+    b.onclick = () => confirmar('¿Borrar este pesaje?', 'La ganancia diaria se vuelve a calcular con los que quedan.', 'Borrar pesaje', async () => {
+      pintarFicha(await api(`pesajes/${b.dataset.quitarPeso}`, 'DELETE'));
+      avisar('Pesaje borrado');
+    });
+  });
   $('#p-tipo').onchange = (ev) => { $('#c-detalle').hidden = ev.target.value !== 'Tratamiento especial'; };
   alEnviar($('#mover'), async (f) => {
     const nuevo = await api(`animales/${a.id}`, 'PUT', separarUbicacion(f.get('ubicacion')));
@@ -359,7 +569,7 @@ function pintarFicha(a) {
     if (f.get('motivo') === 'error') {
       await api(`animales/${a.id}`, 'DELETE');
       avisar(`Ficha ${a.caravana} borrada`);
-      location.hash = '#/';
+      location.hash = linkStock(etapaActual);
       return;
     }
     pintarFicha(await api(`animales/${a.id}/baja`, 'POST', Object.fromEntries(f)));
@@ -414,6 +624,7 @@ async function verFormulario(id, caravana = '') {
       <div class="grilla">
         <div class="campo"><label for="caravana">Número de caravana</label><input id="caravana" name="caravana" value="${esc(v.caravana)}" required maxlength="30" autocomplete="off"></div>
         <div class="campo"><label for="color_caravana">Color de la caravana</label><select id="color_caravana" name="color_caravana" required>${opciones(listas.coloresCaravana, v.color_caravana, 'Elegir…')}</select></div>
+        ${a ? '' : `<div class="campo"><label for="etapa">Sistema</label><select id="etapa" name="etapa" required>${opciones(listas.etapas, v.etapa ?? (etapaActual || listas.etapas[0]))}</select></div>`}
         <div class="campo"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required>${opciones(listas.tipos, v.tipo, 'Elegir…')}</select></div>
         <div class="campo" id="c-sexo"><label for="sexo">Sexo</label><select id="sexo" name="sexo">${opciones(listas.sexos, v.sexo, 'Elegir…')}</select></div>
         <div class="campo" id="c-madre"><label for="madre">Caravana de la madre</label>
@@ -428,6 +639,7 @@ async function verFormulario(id, caravana = '') {
         <div class="campo"><label for="color">Color del animal</label><select id="color" name="color" required>${opciones(listas.colores, v.color, 'Elegir…')}</select></div>
         <div class="campo"><label for="raza">Raza</label><select id="raza" name="raza" required>${opciones(listas.razas, v.raza, 'Elegir…')}</select></div>
         <div class="campo"><label for="ubicacion">Campo y potrero</label><select id="ubicacion" name="ubicacion" required>${opcionesUbicacion(ubicacion, 'Elegir…')}</select></div>
+        ${a ? '' : '<div class="campo"><label for="kilos">Kilos hoy (opcional)</label><input id="kilos" name="kilos" type="number" min="5" max="2000" step="0.1" inputmode="decimal"></div>'}
         <div class="campo"><label for="origen">Origen de compra (opcional)</label><input id="origen" name="origen" value="${esc(v.origen)}" maxlength="200"></div>
         <div class="campo"><label for="fecha_compra">Fecha de compra (opcional)</label><input id="fecha_compra" name="fecha_compra" type="date" value="${esc(v.fecha_compra)}" max="${hoy}"></div>
       </div>
@@ -459,8 +671,8 @@ async function verFormulario(id, caravana = '') {
     const guardado = await api(a ? `animales/${a.id}` : 'animales', a ? 'PUT' : 'POST', dato);
     avisar(a ? 'Cambios guardados' : `Caravana ${guardado.caravana} cargada`);
     if (boton?.value === 'otro') {
-      const { tipo: t, color_caravana, color, raza, campo, potrero, origen, fecha_compra } = guardado;
-      ultimaCarga = { tipo: t, color_caravana, color, raza, campo, potrero, origen, fecha_compra };
+      const { tipo: t, color_caravana, color, raza, campo, potrero, origen, fecha_compra, etapa } = guardado;
+      ultimaCarga = { tipo: t, color_caravana, color, raza, campo, potrero, origen, fecha_compra, etapa };
       await verFormulario();
       $('#caravana').focus();
     } else {
@@ -561,9 +773,9 @@ $('#salir').onclick = async () => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Stock';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
   document.querySelectorAll('[data-nav]').forEach((n) => {
-    if (n.dataset.nav === (ruta || 'stock')) n.setAttribute('aria-current', 'page');
+    if (n.dataset.nav === (ruta || 'inicio')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
   });
   try {
@@ -575,10 +787,12 @@ async function navegar() {
     else if (ruta === 'caravana') await verRepetidas(decodeURIComponent(parametro));
     else if (ruta === 'campos') verCampos();
     else if (ruta === 'bajas') await verBajas();
-    else await verStock();
+    else if (ruta === 'stock') await verStock(parametro);
+    else if (ruta === 'pesar') await verPesar(parametro);
+    else await verInicio();
     if (!vista.contains(document.activeElement)) vista.focus({ preventScroll: true });
   } catch (e) {
-    vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p><a class="boton" href="#/">Ver stock</a></div>`;
+    vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p><a class="boton" href="#/">Ir al inicio</a></div>`;
   }
 }
 
@@ -589,7 +803,7 @@ $('#buscador').addEventListener('submit', async (ev) => {
   try {
     // También encuentra animales vendidos o muertos.
     const exactos = (await Promise.all([api('animales'), api('bajas')])).flat().filter((a) => a.caravana === c);
-    const destino = exactos.length > 1 ? `#/caravana/${encodeURIComponent(c)}` : exactos.length ? `#/animal/${exactos[0].id}` : '#/';
+    const destino = exactos.length > 1 ? `#/caravana/${encodeURIComponent(c)}` : exactos.length ? `#/animal/${exactos[0].id}` : '#/stock';
     if (exactos.length) $('#buscar').value = '';
     else filtros = { caravana: c };
     if (location.hash === destino) navegar();
@@ -597,11 +811,11 @@ $('#buscador').addEventListener('submit', async (ev) => {
   } catch (e) { avisar(e.message); }
 });
 
-// Volver a Stock desde el menú muestra el rodeo completo, sin la búsqueda anterior.
-$('[data-nav="stock"]').addEventListener('click', () => {
+// Volver al inicio descarta la búsqueda y los filtros.
+$('[data-nav="inicio"]').addEventListener('click', () => {
   $('#buscar').value = '';
-  delete filtros.caravana;
-  if (['', '#/'].includes(location.hash)) navegar();
+  filtros = {};
+  etapaActual = '';
 });
 async function verRespaldo() {
   const pie = $('#respaldo');
