@@ -1,13 +1,13 @@
 // Sube a GitHub una copia de los datos cada vez que cambian.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const ejecutar = promisify(execFile);
-const COPIA = 'respaldo/ganado.db';
+const COPIA = 'respaldo';
 
-export function crearRespaldoGit(raiz, rodeo) {
+export function crearRespaldoGit(raiz, cuentas) {
   const estado = { ultimo: null, error: null };
   let enCurso = null;
 
@@ -22,8 +22,7 @@ export function crearRespaldoGit(raiz, rodeo) {
   async function subir() {
     try {
       if (!existsSync(join(raiz, '.git'))) throw new Error('esta carpeta no está conectada a GitHub');
-      mkdirSync(join(raiz, 'respaldo'), { recursive: true });
-      rodeo.copiarEn(join(raiz, COPIA));
+      cuentas.copiarEn(join(raiz, COPIA));
       if (await git('status', '--porcelain', '--', COPIA)) {
         await git('add', '--', COPIA);
         await git('commit', '-m', 'Respaldo de datos', '--', COPIA);

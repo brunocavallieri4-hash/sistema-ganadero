@@ -53,6 +53,14 @@ function elegir(valor, lista, nombre) {
   return v;
 }
 
+// Copia completa y consistente, aunque la base esté en uso.
+export function copiarBase(db, archivo) {
+  const temporal = `${archivo}.tmp`;
+  rmSync(temporal, { force: true });
+  db.prepare('VACUUM INTO ?').run(temporal);
+  renameSync(temporal, archivo);
+}
+
 export function abrirRodeo(carpeta) {
   mkdirSync(carpeta, { recursive: true });
   const db = new DatabaseSync(join(carpeta, 'ganado.db'));
@@ -163,7 +171,9 @@ export function abrirRodeo(carpeta) {
         if (!activos.has(p.animal_id)) activos.set(p.animal_id, []);
         activos.get(p.animal_id).push(p.problema);
       }
-      return db.prepare('SELECT id, caravana, tipo, sexo, color, raza, campo, potrero FROM animales').all()
+      return db.prepare(`SELECT a.id, a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
+        a.origen, a.fecha_compra, m.caravana AS madre
+        FROM animales a LEFT JOIN animales m ON m.id = a.madre_id`).all()
         .map((a) => ({ ...a, problemas: activos.get(a.id) ?? [] }))
         .sort((x, y) => x.caravana.localeCompare(y.caravana, 'es', { numeric: true }));
     },
@@ -228,13 +238,7 @@ export function abrirRodeo(carpeta) {
       return true;
     },
 
-    // Copia completa y consistente, aunque el sistema esté en uso.
-    copiarEn(archivo) {
-      const temporal = `${archivo}.tmp`;
-      rmSync(temporal, { force: true });
-      db.prepare('VACUUM INTO ?').run(temporal);
-      renameSync(temporal, archivo);
-    },
+    copiarEn: (archivo) => copiarBase(db, archivo),
 
     cerrar: () => db.close(),
   };

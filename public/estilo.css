@@ -39,6 +39,13 @@ main:focus { outline: none; }
 #buscador input { flex: 1; min-width: 0; border-color: transparent; }
 #buscador button { background: var(--caravana); border-color: var(--caravana); color: var(--tinta); }
 
+.cuenta { display: flex; align-items: center; gap: 12px; min-width: 0; }
+#empresa { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+#salir { background: none; color: #fff; border-color: #8d98a5; }
+#salir:hover { background: #2e3a49; }
+.ingreso { width: 100%; max-width: 400px; margin: 6vh auto 0; display: grid; gap: 20px; }
+.solo-impresion { display: none; }
+
 main { max-width: 1192px; margin: 0 auto; padding: 28px 16px 80px; display: grid; gap: 28px; }
 main > * { min-width: 0; }
 
@@ -138,13 +145,17 @@ dialog::backdrop { background: rgb(27 36 48 / .6); }
 #aviso:empty { display: none; }
 
 @media (max-width: 560px) {
-  #buscador { flex-basis: 100%; }
+  #buscador { flex-basis: 100%; order: 3; }
+  .barra { gap: 10px; }
+  .barra nav a { padding: 9px 8px; }
+  #empresa { max-width: 90px; }
   .filtros { grid-template-columns: 1fr 1fr; }
   .total strong { font-size: 3.6rem; }
   dl div { grid-template-columns: 105px 1fr; }
 }
 @media print {
-  .barra, .filtros, .acciones, #aviso { display: none !important; }
+  .solo-impresion { display: block; }
+  .barra, .filtros, .acciones, #aviso, #respaldo { display: none !important; }
   body { background: #fff; }
   .tabla { overflow: visible; }
 }

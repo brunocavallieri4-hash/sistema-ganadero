@@ -3,7 +3,10 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { exec } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { abrirRodeo, ErrorDeDatos, LISTAS } from './datos.js';
+import { randomBytes } from 'node:crypto';
+import { abrirCuentas } from './cuentas.js';
+import { ErrorDeDatos, hoy, LISTAS } from './datos.js';
+import { excelDeStock } from './excel.js';
 import { crearRespaldoGit } from './respaldo.js';
 
 const RAIZ = import.meta.dirname;
@@ -30,8 +33,35 @@ async function leerJson(req) {
   return dato;
 }
 
-export function crearServidor(rodeo, estadoRespaldo = null) {
-  const rutas = [
+const COOKIE = 'rodeo_sesion';
+
+export function crearServidor(cuentas, estadoRespaldo = null) {
+  // En memoria: al cerrar el sistema hay que volver a entrar.
+  const sesiones = new Map();
+  const leerToken = (req) => (req.headers.cookie ?? '').split(/;\s*/)
+    .find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+  const ponerCookie = (res, valor, extra = '') =>
+    res.setHeader('Set-Cookie', `${COOKIE}=${valor}; HttpOnly; SameSite=Strict; Path=/${extra}`);
+  const abrirSesion = (req, res, empresa) => {
+    sesiones.delete(leerToken(req));
+    const token = randomBytes(32).toString('hex');
+    sesiones.set(token, empresa);
+    ponerCookie(res, token);
+    return { empresa };
+  };
+
+  const publicas = {
+    'GET /api/sesion': (req) => ({ empresa: sesiones.get(leerToken(req)) ?? null, hayEmpresas: cuentas.hayEmpresas() }),
+    'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),
+    'POST /api/empresas': async (req, res) => abrirSesion(req, res, await cuentas.crear(await leerJson(req))),
+    'DELETE /api/sesion': (req, res) => {
+      sesiones.delete(leerToken(req));
+      ponerCookie(res, '', '; Max-Age=0');
+      return { ok: true };
+    },
+  };
+
+  const rutasDe = (rodeo) => [
     ['GET', /^\/api\/listas$/, () => LISTAS],
     ['GET', /^\/api\/respaldo$/, () => estadoRespaldo],
     ['GET', /^\/api\/animales$/, () => rodeo.listar()],
@@ -53,14 +83,34 @@ export function crearServidor(rodeo, estadoRespaldo = null) {
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) {
         throw new ErrorDeDatos('Dirección no permitida.', 403);
       }
-      const camino = req.url.split('?')[0];
+      const [camino, consulta] = req.url.split('?');
       if (req.method === 'GET' && Object.hasOwn(ARCHIVOS, camino)) {
         const [nombre, tipo] = ARCHIVOS[camino];
         const contenido = await readFile(join(RAIZ, 'public', nombre));
         res.writeHead(200, { 'Content-Type': tipo, 'Cache-Control': 'no-cache' });
         return res.end(contenido);
       }
-      for (const [metodo, patron, accion] of rutas) {
+      const publica = publicas[`${req.method} ${camino}`];
+      if (publica) return responder(200, await publica(req, res));
+
+      const empresa = sesiones.get(leerToken(req));
+      if (!empresa) throw new ErrorDeDatos('Entrá con la cuenta de tu empresa.', 401);
+      // Si en otra pestaña se entró con otra empresa, esta no debe leer ni escribir en la equivocada.
+      const esperada = req.headers['x-empresa'] ?? new URLSearchParams(consulta).get('empresa');
+      if (esperada !== String(empresa.id)) throw new ErrorDeDatos('En otra pestaña se entró con otra empresa.', 401);
+      const rodeo = cuentas.rodeoDe(empresa.id);
+
+      if (req.method === 'GET' && camino === '/api/stock.xlsx') {
+        const nombre = `Stock ${empresa.nombre.replace(/[^\p{L}\p{N} .-]/gu, '').replace(/ +/g, ' ')} ${hoy()}.xlsx`;
+        const contenido = excelDeStock(empresa.nombre, rodeo.listar());
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="stock.xlsx"; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(contenido);
+      }
+      for (const [metodo, patron, accion] of rutasDe(rodeo)) {
         const m = req.method === metodo && camino.match(patron);
         if (m) return responder(200, await accion(m[1], req));
       }
@@ -82,16 +132,16 @@ if (import.meta.main) {
     if (process.argv.includes('--abrir') && process.platform === 'win32') exec(`start "" "${direccion}"`);
   };
 
-  const rodeo = abrirRodeo(resolve(RAIZ, opcion('datos', 'datos')));
+  const cuentas = abrirCuentas(resolve(RAIZ, opcion('datos', 'datos')));
   const respaldar = () => {
-    try { rodeo.respaldar(); } catch (e) { console.error('No se pudo hacer el respaldo:', e.message); }
+    try { cuentas.respaldar(); } catch (e) { console.error('No se pudo hacer el respaldo:', e.message); }
   };
   respaldar();
   setInterval(respaldar, 60 * 60 * 1000).unref();
 
   // Con otra carpeta de datos (pruebas) no se sube nada a GitHub.
-  const github = opcion('datos', null) ? null : crearRespaldoGit(RAIZ, rodeo);
-  const servidor = crearServidor(rodeo, github?.estado);
+  const github = opcion('datos', null) ? null : crearRespaldoGit(RAIZ, cuentas);
+  const servidor = crearServidor(cuentas, github?.estado);
   servidor.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
       console.log(`El puerto ${puerto} ya está en uso: probablemente el sistema ya está abierto en ${direccion}`);
@@ -99,7 +149,7 @@ if (import.meta.main) {
     }
     throw e;
   });
-  // Solo esta computadora: el sistema no tiene usuarios ni contraseña.
+  // Solo esta computadora: abrirlo a la red necesita HTTPS para no exponer las contraseñas.
   servidor.listen(puerto, '127.0.0.1', () => {
     console.log(`Sistema ganadero funcionando en ${direccion}`);
     console.log('Dejá esta ventana abierta mientras lo uses. Para cerrar el sistema, cerrala.');

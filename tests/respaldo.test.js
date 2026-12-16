@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { abrirRodeo } from '../datos.js';
+import { abrirCuentas } from '../cuentas.js';
 import { crearRespaldoGit } from '../respaldo.js';
 
 test('sube los datos, no repite si no hay cambios, avisa si falla y se recupera', async () => {
@@ -20,8 +20,10 @@ test('sube los datos, no repite si no hay cambios, avisa si falla y se recupera'
   git('remote', 'add', 'origin', remoto);
 
   const vaca = { tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' };
-  const rodeo = abrirRodeo(join(base, 'datos'));
-  const respaldo = crearRespaldoGit(raiz, rodeo);
+  const cuentas = abrirCuentas(join(base, 'datos'));
+  const empresa = await cuentas.crear({ nombre: 'La Prueba', clave: 'clave-de-prueba' });
+  const rodeo = cuentas.rodeoDe(empresa.id);
+  const respaldo = crearRespaldoGit(raiz, cuentas);
   const subidos = () => Number(git('--git-dir', remoto, 'rev-list', '--count', 'main'));
   try {
     rodeo.crear({ ...vaca, caravana: '1' });
@@ -38,11 +40,12 @@ test('sube los datos, no repite si no hay cambios, avisa si falla y se recupera'
 
     // Recuperación real: clonar y abrir la copia.
     execFileSync('git', ['clone', remoto, join(base, 'clon')], { stdio: 'ignore' });
-    const recuperado = abrirRodeo(join(base, 'clon', 'respaldo'));
-    assert.deepEqual(recuperado.listar().map((a) => a.caravana), ['1', '2']);
+    const recuperado = abrirCuentas(join(base, 'clon', 'respaldo'));
+    const { id } = await recuperado.entrar({ nombre: 'la prueba', clave: 'clave-de-prueba' });
+    assert.deepEqual(recuperado.rodeoDe(id).listar().map((a) => a.caravana), ['1', '2']);
     recuperado.cerrar();
   } finally {
-    rodeo.cerrar();
+    cuentas.cerrar();
     rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   }
 });

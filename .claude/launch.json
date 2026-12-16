@@ -1,1 +1,1 @@
-{"version":"0.0.1","configurations":[{"name":"sistema-ganadero","runtimeExecutable":"node","runtimeArgs":["servidor.js"],"port":4780}]}
+{"version":"0.0.1","configurations":[{"name":"sistema-ganadero","runtimeExecutable":"node","runtimeArgs":["servidor.js"],"port":4780},{"name":"prueba","runtimeExecutable":"node","runtimeArgs":["servidor.js","--puerto=4791","--datos=datos-prueba"],"port":4791}]}

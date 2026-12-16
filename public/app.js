@@ -6,6 +6,7 @@ const fecha = (f) => (f ? f.split('-').reverse().join('/') : '');
 const animales = (n) => (n === 1 ? 'animal' : 'animales');
 const MAX_FILAS = 300;
 
+let empresa;
 let listas;
 let filtros = {};
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
@@ -15,13 +16,21 @@ async function api(camino, metodo = 'GET', dato) {
   try {
     r = await fetch(`/api/${camino}`, {
       method: metodo,
-      headers: dato ? { 'Content-Type': 'application/json' } : {},
+      headers: {
+        ...(dato && { 'Content-Type': 'application/json' }),
+        ...(empresa && { 'X-Empresa': empresa.id }),
+      },
       body: dato && JSON.stringify(dato),
     });
   } catch {
     throw new Error('El sistema no responde. Revisá que la ventana "Sistema ganadero" siga abierta.');
   }
   const respuesta = await r.json();
+  if (r.status === 401) {
+    // Se cerró la sesión, se reinició el sistema o se cambió de empresa en otra pestaña.
+    location.reload();
+    return new Promise(() => {});
+  }
   if (!r.ok) throw new Error(respuesta.error);
   return respuesta;
 }
@@ -90,9 +99,10 @@ async function verStock() {
       ps.map((p) => `<option value="${esc(`${c}|${p}`)}">${esc(c)} / ${esc(p)}</option>`).join('')}</optgroup>`).join('');
 
   vista.innerHTML = `
+    <p class="solo-impresion">${esc(empresa.nombre)}, ${new Date().toLocaleDateString('es-AR')}</p>
     <div class="cabecera">
       <h1 class="total"><strong id="total"></strong> <span id="total-texto"></span></h1>
-      <div class="acciones"><button id="limpiar">Quitar filtros</button><button id="imprimir">Imprimir</button></div>
+      <div class="acciones"><button id="limpiar">Quitar filtros</button><button id="imprimir">Imprimir</button><a class="boton principal" href="/api/stock.xlsx?empresa=${empresa.id}" download>Descargar stock completo</a></div>
     </div>
     <div class="filtros" role="group" aria-label="Filtros">
       ${select('ubicacion', 'Ubicación', ubicaciones)}
@@ -355,6 +365,44 @@ async function verFormulario(id, caravana = '') {
   if (!a) $('#caravana').focus();
 }
 
+/* ---------- Ingreso ---------- */
+
+function verIngreso(crear, hayEmpresas) {
+  document.title = crear ? 'Crear empresa' : 'Entrar';
+  vista.innerHTML = `
+    <div class="ingreso">
+      <h1>${crear ? 'Crear cuenta de empresa' : 'Entrar'}</h1>
+      <form class="seccion" style="gap:18px">
+        <div class="campo"><label for="nombre">Empresa</label><input id="nombre" name="nombre" required maxlength="60" autocomplete="username"></div>
+        <div class="campo"><label for="clave">Contraseña</label>
+          <input id="clave" name="clave" type="password" required maxlength="200" ${crear ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>
+          ${crear ? '<small>Mínimo 8 caracteres.</small>' : ''}</div>
+        ${crear ? '<div class="campo"><label for="repetida">Repetir contraseña</label><input id="repetida" type="password" required maxlength="200" autocomplete="new-password"></div>' : ''}
+        ${cajaError}
+        <button class="principal" style="justify-content:center">${crear ? 'Crear empresa' : 'Entrar'}</button>
+      </form>
+      ${hayEmpresas ? `<button class="enlace" id="cambiar">${crear ? 'Ya tengo cuenta' : 'Crear cuenta para otra empresa'}</button>`
+        : '<p class="tenue">Cada empresa tiene su propio rodeo y ve solamente sus animales.</p>'}
+    </div>`;
+  if (hayEmpresas) $('#cambiar').onclick = () => verIngreso(!crear, true);
+  alEnviar($('form', vista), async (f) => {
+    if (crear && f.get('clave') !== $('#repetida').value) throw new Error('Las contraseñas no coinciden.');
+    await api(crear ? 'empresas' : 'sesion', 'POST', Object.fromEntries(f));
+    // Recargar deja la pantalla sin ningún dato de otra empresa.
+    location.hash = '#/';
+    location.reload();
+  });
+  $('#nombre').focus();
+}
+
+$('#salir').onclick = async () => {
+  try {
+    await api('sesion', 'DELETE');
+    location.hash = '#/';
+    location.reload();
+  } catch (e) { avisar(e.message); }
+};
+
 /* ---------- Navegación ---------- */
 
 async function navegar() {
@@ -407,8 +455,23 @@ async function verRespaldo() {
       : 'Subiendo respaldo a GitHub…');
   } catch { pie.textContent = ''; }
 }
-setTimeout(verRespaldo, 4000);
-setInterval(verRespaldo, 60 * 1000);
 
-window.addEventListener('hashchange', navegar);
-navegar();
+async function iniciar() {
+  let sesion;
+  try {
+    sesion = await api('sesion');
+  } catch (e) {
+    vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p></div>`;
+    return;
+  }
+  if (!sesion.empresa) return verIngreso(!sesion.hayEmpresas, sesion.hayEmpresas);
+  empresa = sesion.empresa;
+  $('#empresa').textContent = empresa.nombre;
+  $('#empresa').title = empresa.nombre;
+  $('.barra').hidden = false;
+  window.addEventListener('hashchange', navegar);
+  setTimeout(verRespaldo, 4000);
+  setInterval(verRespaldo, 60 * 1000);
+  navegar();
+}
+iniciar();

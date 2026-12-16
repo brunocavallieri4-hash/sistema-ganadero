@@ -1,11 +1,9 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirRodeo, hoy } from '../datos.js';
-import { crearServidor } from '../servidor.js';
 
 let carpeta, rodeo;
 beforeEach(() => {
@@ -100,27 +98,4 @@ test('los datos sobreviven al reinicio y el respaldo se puede abrir', () => {
   rodeo.cerrar();
   rodeo = abrirRodeo(carpeta);
   assert.equal(rodeo.listar()[0].caravana, '77');
-});
-
-test('API: guarda, informa errores y rechaza pedidos de otros sitios', async () => {
-  const servidor = crearServidor(rodeo);
-  await new Promise((ok) => servidor.listen(0, '127.0.0.1', ok));
-  const { port } = servidor.address();
-  const url = `http://127.0.0.1:${port}/api/animales`;
-  const enviar = (tipo) => fetch(url, { method: 'POST', headers: { 'Content-Type': tipo }, body: JSON.stringify(vaca('1')) });
-  try {
-    assert.equal((await enviar('text/plain')).status, 415);
-    assert.equal((await enviar('application/json')).status, 200);
-    const repetido = await enviar('application/json');
-    assert.equal(repetido.status, 409);
-    assert.match((await repetido.json()).error, /Ya hay un animal/);
-    const otroHost = await new Promise((ok, mal) => {
-      request({ host: '127.0.0.1', port, path: '/api/animales', headers: { Host: 'malo.example' } },
-        (r) => { r.resume(); ok(r.statusCode); }).on('error', mal).end();
-    });
-    assert.equal(otroHost, 403);
-  } finally {
-    servidor.closeAllConnections();
-    await new Promise((ok) => servidor.close(ok));
-  }
 });

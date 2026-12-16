@@ -9,21 +9,35 @@ Registro del rodeo por número de caravana: cuántos animales hay, dónde están
 
 Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
+## Empresas
+
+- La primera vez, creá la cuenta con el nombre de la empresa y una contraseña. Para sumar otra: "Salir" y después "Crear cuenta para otra empresa".
+- Cada empresa tiene su propio archivo de datos y ve solamente sus animales. Los campos, potreros, colores y razas son iguales para todas.
+- Al cerrar el sistema hay que volver a entrar.
+- ¿Olvidaste la contraseña? Doble clic en `Cambiar clave.cmd`.
+- La contraseña protege la pantalla, no los archivos: quien use esta computadora puede abrir la carpeta `datos` o cambiar una contraseña.
+
+## Descargar el stock
+
+En Stock, "Descargar stock completo" baja un Excel con dos hojas: el resumen por campo, potrero, color, raza y problemas, y la lista de animales. Incluye siempre todo el rodeo, aunque haya filtros puestos. Para un PDF con los filtros aplicados, usá "Imprimir" y elegí "Guardar como PDF".
+
+## Cargar los animales
+
 Conviene cargar primero las vacas y después los terneros, así se pueden vincular con la madre.
 
 ## Tus datos
 
-- Todo se guarda en `datos/ganado.db`. Para llevar el sistema a otra computadora, copiá la carpeta completa con el sistema cerrado.
-- Cada día de uso se guarda una copia en `datos/respaldos/` (quedan las últimas 30). Están en la misma computadora.
-- Para volver a una copia: cerrá el sistema y reemplazá `datos/ganado.db` por el respaldo, con ese mismo nombre.
+- Las cuentas están en `datos/cuentas.db` y los animales de cada empresa en `datos/empresas/<número>/ganado.db`. Para llevar el sistema a otra computadora, copiá la carpeta completa con el sistema cerrado.
+- Cada día de uso se guarda una copia en la carpeta `respaldos` de cada empresa (quedan las últimas 30). Están en la misma computadora.
+- Para volver a una copia: cerrá el sistema y reemplazá el `ganado.db` de esa empresa por el respaldo, con ese mismo nombre.
 
 ## Respaldo en GitHub
 
 - Con el sistema abierto, cada 5 minutos se sube una copia si hubo cambios, y también al iniciarlo. Al pie de la pantalla figura el último respaldo, o un aviso en rojo si falló.
 - Si no hay internet, el sistema funciona igual y la copia se sube cuando vuelve la conexión.
 - Si cerrás el sistema justo después de cargar algo, eso se sube la próxima vez que lo abras.
-- El repositorio tiene que seguir siendo **privado**: contiene los datos del rodeo.
-- Para recuperar todo en otra computadora: descargá el repositorio, creá la carpeta `datos` y copiá ahí `respaldo/ganado.db`. Las versiones anteriores están en el historial de ese archivo en GitHub.
+- El repositorio tiene que seguir siendo **privado**: contiene los datos de todas las empresas y sus contraseñas cifradas.
+- Para recuperar todo en otra computadora: descargá el repositorio y copiá la carpeta `respaldo` con el nombre `datos`. Las versiones anteriores están en el historial de GitHub.
 
 ## Reglas
 

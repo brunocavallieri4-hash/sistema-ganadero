@@ -1,0 +1,114 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { abrirCuentas } from '../cuentas.js';
+import { crearServidor } from '../servidor.js';
+
+let carpeta, cuentas, servidor, base;
+before(async () => {
+  carpeta = mkdtempSync(join(tmpdir(), 'servidor-'));
+  cuentas = abrirCuentas(carpeta);
+  servidor = crearServidor(cuentas);
+  await new Promise((ok) => servidor.listen(0, '127.0.0.1', ok));
+  base = `http://127.0.0.1:${servidor.address().port}/api/`;
+});
+after(async () => {
+  servidor.closeAllConnections();
+  await new Promise((ok) => servidor.close(ok));
+  cuentas.cerrar();
+  rmSync(carpeta, { recursive: true });
+});
+
+const clave = 'clave-de-prueba';
+const vaca = (caravana) => ({ caravana, tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' });
+
+function cliente() {
+  let cookie = '', id = '';
+  const pedir = async (camino, metodo = 'GET', dato, tipo = 'application/json') => {
+    const r = await fetch(base + camino, { method: metodo, body: dato && JSON.stringify(dato),
+      headers: { cookie, 'x-empresa': id, ...(dato && { 'content-type': tipo }) } });
+    const nueva = r.headers.get('set-cookie');
+    if (nueva) cookie = nueva.split(';')[0];
+    const texto = await r.text();
+    let cuerpo = null;
+    try { cuerpo = JSON.parse(texto); } catch { /* Excel */ }
+    if (cuerpo?.empresa) id = String(cuerpo.empresa.id);
+    return { estado: r.status, cuerpo, encabezados: r.headers };
+  };
+  return Object.assign(pedir, { fingir: (otro) => { id = otro; }, usarCookie: (c) => { cookie = c; }, cookie: () => cookie });
+}
+
+test('sin entrar no se ve ni se escribe nada', async () => {
+  const c = cliente();
+  for (const [camino, metodo, dato] of [['animales'], ['animales/1'], ['stock.xlsx'], ['respaldo'], ['animales', 'POST', vaca('1')]]) {
+    assert.equal((await c(camino, metodo, dato)).estado, 401);
+  }
+});
+
+test('cada empresa ve solo su rodeo, aun con caravanas e ids iguales', async () => {
+  const a = cliente(), b = cliente();
+  assert.equal((await a('empresas', 'POST', { nombre: 'Estancia Ñandú', clave })).estado, 200);
+  assert.equal((await b('empresas', 'POST', { nombre: 'Los Robles', clave })).estado, 200);
+  await a('animales', 'POST', vaca('100'));
+  await a('animales', 'POST', vaca('101'));
+  assert.deepEqual((await b('animales')).cuerpo, []);
+  assert.equal((await b('animales/1')).estado, 404);
+  assert.equal((await b('animales', 'POST', vaca('100'))).estado, 200);
+  await b('animales/1', 'DELETE');
+  assert.equal((await a('animales')).cuerpo.length, 2);
+});
+
+test('entrar: tolera mayúsculas y acentos, rechaza repetidas y claves malas, y salir cierra la sesión', async () => {
+  const c = cliente();
+  assert.equal((await c('empresas', 'POST', { nombre: 'ESTANCIA NANDU', clave })).estado, 409);
+  assert.equal((await c('empresas', 'POST', { nombre: 'Otra', clave: 'corta' })).estado, 400);
+  assert.equal((await c('sesion', 'POST', { nombre: 'Estancia Ñandú', clave: 'equivocada' })).estado, 403);
+  assert.equal((await c('sesion', 'POST', { nombre: ' estancia nandu ', clave })).estado, 200);
+  const vieja = c.cookie();
+  assert.equal((await c('animales')).cuerpo.length, 2);
+  await c('sesion', 'DELETE');
+  c.usarCookie(vieja);
+  assert.equal((await c('animales')).estado, 401);
+});
+
+test('una pestaña abierta con otra empresa no puede operar', async () => {
+  const c = cliente();
+  await c('sesion', 'POST', { nombre: 'Los Robles', clave });
+  c.fingir('1');
+  assert.equal((await c('animales', 'POST', vaca('9'))).estado, 401);
+});
+
+test('bloquea tras varios intentos fallidos', async () => {
+  const c = cliente();
+  await cuentas.crear({ nombre: 'Bloqueada', clave });
+  for (let i = 0; i < 5; i++) assert.equal((await c('sesion', 'POST', { nombre: 'Bloqueada', clave: 'x' })).estado, 403);
+  assert.equal((await c('sesion', 'POST', { nombre: 'Bloqueada', clave })).estado, 429);
+});
+
+test('cambiar la contraseña invalida la anterior', async () => {
+  await cuentas.crear({ nombre: 'Cambia', clave });
+  await cuentas.cambiarClave('cambia', 'otra-clave-nueva');
+  await assert.rejects(cuentas.entrar({ nombre: 'Cambia', clave }), /no son correctas/);
+  assert.equal((await cuentas.entrar({ nombre: 'Cambia', clave: 'otra-clave-nueva' })).nombre, 'Cambia');
+});
+
+test('descarga el Excel con el nombre de la empresa', async () => {
+  const c = cliente();
+  await c('sesion', 'POST', { nombre: 'Estancia Ñandú', clave });
+  const r = await c('stock.xlsx');
+  assert.equal(r.estado, 200);
+  assert.match(decodeURIComponent(r.encabezados.get('content-disposition')), /Stock Estancia Ñandú \d{4}-\d\d-\d\d\.xlsx/);
+});
+
+test('rechaza pedidos de otros sitios', async () => {
+  const c = cliente();
+  await c('sesion', 'POST', { nombre: 'Los Robles', clave });
+  assert.equal((await c('animales', 'POST', vaca('7'), 'text/plain')).estado, 415);
+  const estado = await new Promise((ok, mal) => {
+    request(`${base}sesion`, { headers: { Host: 'malo.example' } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', mal).end();
+  });
+  assert.equal(estado, 403);
+});
