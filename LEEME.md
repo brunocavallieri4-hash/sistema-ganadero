@@ -86,7 +86,8 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 - El código está en `sistema-ganadero` y los datos en otro repositorio, **privado**: [sistema-ganadero-datos](https://github.com/brunocavallieri4-hash/sistema-ganadero-datos). Ahí hay una carpeta por empresa, con un resumen y un archivo `.md` por tipo de dato.
 - Con el sistema abierto, cada 5 minutos se sube lo que cambió, y también al iniciarlo. Al pie de la pantalla figura el último respaldo, o un aviso en rojo si falló.
 - Si el repositorio de datos pasa a ser público, el sistema deja de subir y avisa.
-- Los `.md` son una copia para leer y para recuperar: editarlos a mano no cambia el sistema. No incluyen las contraseñas.
+- En la versión de esta computadora, los `.md` son una copia para leer y para recuperar. La página de internet los usa como base de datos: ahí no hay que editarlos a mano.
+- Cuando la página toma los datos, esta computadora deja de subirlos y lo avisa al pie.
 - **Recuperar todo:** descargar ese repositorio y ejecutar `node restaurar.js carpeta-descargada`. Pide una contraseña nueva por empresa y deja todo en una carpeta aparte.
 - Si no hay internet, el sistema local funciona igual y la copia se sube cuando vuelve la conexión.
 
@@ -110,4 +111,4 @@ Los tipos, colores, colores de caravana, razas y problemas están al principio d
 
 ## Pruebas
 
-`npm test`. Para incluir las de la versión en la nube, antes `npm install`.
+`npm test`. No hace falta instalar nada.

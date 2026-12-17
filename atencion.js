@@ -52,9 +52,11 @@ const resumen = (v) => createHash('sha256').update(String(v ?? '')).digest();
 function sesionesEnMemoria() {
   const sesiones = new Map();
   return {
-    abrir(token, empresa) {
+    abrir(empresa) {
+      const token = randomBytes(32).toString('hex');
       for (const [t, s] of sesiones) if (s.vence < Date.now()) sesiones.delete(t);
       sesiones.set(token, { empresa, vence: Date.now() + DURACION_SESION });
+      return token;
     },
     leer(token) {
       const s = sesiones.get(token);
@@ -74,8 +76,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
     res.setHeader('Set-Cookie', `${COOKIE}=${valor}; HttpOnly; SameSite=Strict; Path=/${internet ? '; Secure' : ''}${extra}`);
   const abrirSesion = async (req, res, empresa) => {
     await sesiones.cerrar(leerToken(req));
-    const token = randomBytes(32).toString('hex');
-    await sesiones.abrir(token, empresa);
+    const token = await sesiones.abrir(empresa);
     ponerCookie(res, token, internet ? `; Max-Age=${DURACION_EN_INTERNET / 1000}` : '');
     return { empresa };
   };
@@ -100,6 +101,11 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
     'POST /api/clientes/suspender': paraAdministrar(async ({ id, si }) => {
       const r = await cuentas.suspender(Number(id), si === true);
       if (si === true) await sesiones.cerrarEmpresa(Number(id)); // los dispositivos que ya habían entrado quedan afuera
+      return r;
+    }),
+    'POST /api/clientes/clave': paraAdministrar(async ({ id }) => {
+      const r = await cuentas.renovarClave(Number(id));
+      await sesiones.cerrarEmpresa(Number(id));
       return r;
     }),
     'POST /api/clientes/anular': paraAdministrar((dato) => cuentas.anularCodigo(dato.id)),

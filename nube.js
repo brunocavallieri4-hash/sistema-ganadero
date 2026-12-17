@@ -1,52 +1,88 @@
-// Datos en la nube, para publicar en Vercel: ahí los archivos que escribe el programa no se conservan.
-// Cada base (cuentas y una por empresa) se guarda entera en Postgres. Para usarla se trae a una carpeta temporal
-// y, si cambió, se sube con su número de versión: si otro dispositivo guardó antes, se trae lo nuevo y se repite la acción.
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// Datos de la versión publicada en Vercel, donde los archivos que escribe el programa no se conservan.
+// La base es el repositorio privado de datos: un .md por tabla. Para usarla se arma una copia temporal y, si cambió,
+// se guarda en un solo paso. Si otro dispositivo guardó antes en esa empresa, se trae lo nuevo y se repite la acción.
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { DURACION_EN_INTERNET } from './atencion.js';
-import { abrirCuentas, identificar } from './cuentas.js';
-import { abrirRodeo, ErrorDeDatos, hoy } from './datos.js';
+import { abrirCuentas } from './cuentas.js';
+import { abrirRodeo, ErrorDeDatos } from './datos.js';
+import { huella } from './github.js';
+import { archivosDeEmpresa, aTabla, deTabla, indiceDeEmpresas } from './markdown.js';
 import { crearPrecios } from './precios.js';
 
-const MAX_INTENTOS = 5;
 const VUELTAS = 8;
-const COPIAS_A_GUARDAR = 30; // días
-const CUENTAS = 'cuentas';
-const nombreDe = (id) => `empresa-${id}`;
-const archivoDeEmpresa = (carpeta, id) => join(carpeta, 'empresas', String(id), 'ganado.db');
+const FRESCURA = 1000; // ms sin volver a preguntarle a GitHub si algo cambió
+const CUENTAS = 'cuentas', PRECIOS = 'precios';
+const INDICE = 'README.md', EMPRESAS = 'sistema/empresas.md', CODIGOS = 'sistema/codigos.md', ARCHIVO_PRECIOS = 'sistema/precios.json';
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// El bloqueo evita que dos arranques simultáneos choquen al crear las tablas.
-const TABLAS = `
-  SELECT pg_advisory_xact_lock(4780);
-  CREATE TABLE IF NOT EXISTS bases (nombre text PRIMARY KEY, version integer NOT NULL, contenido bytea NOT NULL, guardada timestamptz NOT NULL DEFAULT now());
-  CREATE TABLE IF NOT EXISTS copias (nombre text, dia date, contenido bytea NOT NULL, PRIMARY KEY (nombre, dia));
-  CREATE TABLE IF NOT EXISTS sesiones (token text PRIMARY KEY, empresa_id integer NOT NULL, nombre text NOT NULL, vence timestamptz NOT NULL);
-  CREATE TABLE IF NOT EXISTS intentos (quien text PRIMARY KEY, n integer NOT NULL, hasta timestamptz NOT NULL);
-  CREATE TABLE IF NOT EXISTS precios (fuente text PRIMARY KEY, datos jsonb NOT NULL);
-`;
+// Qué archivos forman cada base. El resumen de la empresa es solo para leer en GitHub.
+const esDe = (nombre) => {
+  if (nombre === CUENTAS) return (c) => c === EMPRESAS || c === CODIGOS || c === INDICE;
+  if (nombre === PRECIOS) return (c) => c === ARCHIVO_PRECIOS;
+  return (c) => c.startsWith(`empresas/${nombre}/`) && c.endsWith('.md') && !c.endsWith('/README.md');
+};
 
-// grupo: un Pool de pg, o algo con la misma forma.
-export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${randomUUID()}`), traer } = {}) {
-  let listas = null;
-  async function consultar(sql, datos) {
-    listas ??= grupo.query(TABLAS).catch((e) => { listas = null; throw e; });
-    await listas;
-    return (await grupo.query(sql, datos)).rows;
-  }
-
-  // --- Bases ---
-  const abiertas = new Map();
+// repositorio: lo que devuelve abrirRepositorio. secreto: firma las sesiones.
+export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rodeo-nube-${randomUUID()}`), traer } = {}) {
   const turnos = new Map();
-
-  // Dentro de una misma copia del programa, las acciones sobre una base van de a una.
   function enTurno(nombre, accion) {
     const turno = (turnos.get(nombre) ?? Promise.resolve()).then(accion);
     const fin = turno.catch(() => {}).then(() => { if (turnos.get(nombre) === fin) turnos.delete(nombre); });
     turnos.set(nombre, fin);
     return turno;
   }
+
+  // --- Estado del repositorio ---
+  let actual = null; // { sha, archivos: Map camino -> huella, cuando }
+  let consultando = null;
+  const superados = new Set(); // GitHub puede mostrar por un instante un guardado anterior al propio
+  async function alDia() {
+    if (actual && Date.now() - actual.cuando < FRESCURA) return actual;
+    return (consultando ??= (async () => {
+      const cuando = Date.now();
+      const sha = await repositorio.cabeza();
+      if (actual && (sha === actual.sha || superados.has(sha))) actual.cuando = cuando;
+      else actual = { sha, archivos: await repositorio.archivos(sha), cuando };
+      return actual;
+    })().finally(() => { consultando = null; }));
+  }
+  const partes = (archivos, nombre) => [...archivos].filter(([c]) => esDe(nombre)(c)).sort(([a], [b]) => (a < b ? -1 : 1));
+  const firmar = (archivos, nombre) => partes(archivos, nombre).map((p) => p.join(' ')).join('\n');
+
+  // Devuelve la firma nueva, o null si esa base cambió desde que se leyó. Los cambios en otras empresas no molestan.
+  const guardar = (nombre, firma, nuevos) => enTurno('guardar', async () => {
+    for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
+      const { sha, archivos } = await alDia();
+      if (firmar(archivos, nombre) !== firma) return null;
+      const cambian = Object.entries(nuevos).filter(([c, texto]) => archivos.get(c) !== huella(texto));
+      if (!cambian.length) return firma;
+      let guardado;
+      try {
+        guardado = await repositorio.guardar(sha, Object.fromEntries(cambian));
+      } catch (e) {
+        actual = null; // no se sabe si llegó a guardarse: la próxima vez se mira de nuevo
+        throw e;
+      }
+      if (guardado) {
+        superados.add(sha);
+        const despues = new Map(archivos);
+        for (const [c, texto] of cambian) despues.set(c, huella(texto));
+        actual = { sha: guardado, archivos: despues, cuando: Date.now() };
+        return firmar(despues, nombre);
+      }
+      superados.clear();
+      if (actual) actual.cuando = 0;
+      await pausa(Math.random() * 150 * (vuelta + 1));
+    }
+    return null;
+  });
+
+  // --- Bases ---
+  const abiertas = new Map();
+  const intentos = new Map(); // en memoria: anotar cada intento fallido en GitHub dejaría que cualquiera lo llene
 
   function soltar(nombre) {
     const a = abiertas.get(nombre);
@@ -56,189 +92,142 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
     rmSync(a.carpeta, { recursive: true, force: true });
   }
 
-  async function alDia(nombre) {
+  async function traerBase(nombre) {
+    const { archivos } = await alDia();
+    const firma = firmar(archivos, nombre);
     const tengo = abiertas.get(nombre);
-    // El contenido viaja solo si cambió desde la última vez.
-    const [fila] = await consultar(
-      'SELECT version, CASE WHEN version <> $2 THEN contenido END AS contenido FROM bases WHERE nombre = $1', [nombre, tengo?.version ?? 0]);
-    if (tengo && (fila?.version ?? 0) === tengo.version) return tengo;
+    if (tengo?.firma === firma) return tengo;
     soltar(nombre);
+    const textos = Object.fromEntries(await Promise.all(partes(archivos, nombre).map(async ([c, sha]) => [c, await repositorio.leer(sha)])));
+    const tabla = (camino) => (textos[camino] ? deTabla(textos[camino]) : []);
     // Mostrarla vacía taparía una pérdida de datos.
-    if (!fila && nombre !== CUENTAS) throw new Error(`Falta la base ${nombre} en la nube.`);
+    if (nombre !== CUENTAS && !textos[`empresas/${nombre}/animales.md`]) throw new Error(`Faltan los datos de la empresa ${nombre} en GitHub.`);
+    if (nombre === CUENTAS && !textos[EMPRESAS] && textos[CODIGOS]) throw new Error('Falta el archivo de cuentas en GitHub.');
     const suya = join(carpeta, randomUUID());
-    const archivo = join(suya, nombre === CUENTAS ? 'cuentas.db' : 'ganado.db');
     mkdirSync(suya, { recursive: true });
-    if (fila) writeFileSync(archivo, fila.contenido);
-    const nueva = { version: fila?.version ?? 0, carpeta: suya, archivo, base: nombre === CUENTAS ? abrirCuentas(suya) : abrirRodeo(suya) };
+    const base = nombre === CUENTAS ? abrirCuentas(suya, { intentos }) : abrirRodeo(suya);
+    try {
+      if (nombre === CUENTAS) {
+        // Las que subió el sistema de la computadora figuran solo en el índice: todavía no tienen contraseña.
+        const cuentas = tabla(EMPRESAS), ids = new Set(cuentas.map((e) => e.id));
+        base.cargar({ empresas: [...cuentas, ...tabla(INDICE).filter((e) => !ids.has(e.id))], codigos: tabla(CODIGOS) });
+      } else {
+        base.cargarTablas(Object.fromEntries(Object.entries(textos).map(([c, t]) => [c.split('/')[2].slice(0, -3), deTabla(t)])));
+      }
+    } catch (e) {
+      base.cerrar();
+      rmSync(suya, { recursive: true, force: true });
+      throw e;
+    }
+    const nueva = { firma, carpeta: suya, base };
     abiertas.set(nombre, nueva);
     return nueva;
   }
 
-  // Guarda todas o ninguna. Devuelve false si alguna ya no está en la versión esperada.
-  async function guardar(bases) {
-    const c = await grupo.connect();
-    let roto;
-    try {
-      await c.query('BEGIN');
-      for (const { nombre, version, contenido } of bases) {
-        const r = version
-          ? await c.query('UPDATE bases SET contenido = $2, version = version + 1, guardada = now() WHERE nombre = $1 AND version = $3 RETURNING 1', [nombre, contenido, version])
-          : await c.query('INSERT INTO bases (nombre, contenido, version) VALUES ($1, $2, 1) ON CONFLICT DO NOTHING RETURNING 1', [nombre, contenido]);
-        if (!r.rows.length) {
-          await c.query('ROLLBACK');
-          return false;
-        }
-      }
-      await c.query('COMMIT');
-      return true;
-    } catch (e) {
-      roto = e;
-      await c.query('ROLLBACK').catch(() => {});
-      throw e;
-    } finally {
-      c.release(roto); // con un error, esa conexión se descarta
+  async function aArchivos(nombre, base) {
+    if (nombre !== CUENTAS) {
+      const { nombre: empresa } = await usar(CUENTAS, (c) => c.empresas().find((e) => e.id === Number(nombre)));
+      return archivosDeEmpresa(nombre, empresa, base.tablas({ conCargas: true }));
     }
+    const { empresas, codigos } = base.volcar();
+    return {
+      [INDICE]: indiceDeEmpresas(base.empresas()),
+      [EMPRESAS]: `# Cuentas\n\nLas contraseñas no se pueden leer: se guarda un resumen cifrado. No editar.\n\n${aTabla(empresas.filas, empresas.columnas)}\n`,
+      [CODIGOS]: `# Códigos de alta\n\n${aTabla(codigos.filas, codigos.columnas)}\n`,
+    };
   }
 
-  // `tambien` agrega otras bases que tienen que guardarse junto con esta.
-  const usar = (nombre, accion, tambien = () => []) => enTurno(nombre, async () => {
+  // `tambien` agrega otros archivos que tienen que guardarse junto con esta base.
+  const usar = (nombre, accion, tambien = () => ({})) => enTurno(nombre, async () => {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
-      const a = await alDia(nombre);
+      const a = await traerBase(nombre);
       const antes = a.base.cambios();
-      let guardada = false;
+      let firma = null;
       try {
         const resultado = await accion(a.base);
         if (a.base.cambios() === antes) return resultado;
-        guardada = await guardar([{ nombre, version: a.version, contenido: readFileSync(a.archivo) }, ...tambien(resultado, a)]);
-        if (guardada) {
-          a.version += 1;
+        firma = await guardar(nombre, a.firma, { ...await aArchivos(nombre, a.base), ...tambien(resultado, a.base) });
+        if (firma !== null) {
+          a.firma = firma;
           return resultado;
         }
       } finally {
-        // Lo que no quedó guardado en la nube no puede seguir en la copia temporal.
-        if (!guardada && a.base.cambios() !== antes) soltar(nombre);
+        // Lo que no quedó guardado no puede seguir en la copia temporal.
+        if (firma === null && a.base.cambios() !== antes) soltar(nombre);
       }
-      await new Promise((r) => setTimeout(r, Math.random() * 50 * (vuelta + 1)));
+      await pausa(Math.random() * 100 * (vuelta + 1));
     }
     throw new ErrorDeDatos('Otro dispositivo está guardando al mismo tiempo. Probá de nuevo.', 503);
   });
 
+  const METODOS = ['hayEmpresas', 'empresas', 'entrar', 'cambiarClave', 'renovarClave', 'clientes', 'suspender', 'codigos', 'generarCodigo', 'anularCodigo'];
   const cuentas = {
-    usarRodeo: (id, accion) => usar(nombreDe(id), accion),
-    hayEmpresas: () => usar(CUENTAS, (c) => c.hayEmpresas()),
-    empresas: () => usar(CUENTAS, (c) => c.empresas()),
-    clientes: () => usar(CUENTAS, (c) => c.clientes()),
-    suspender: (id, si) => usar(CUENTAS, (c) => c.suspender(id, si)),
-    codigos: () => usar(CUENTAS, (c) => c.codigos()),
-    generarCodigo: (cliente) => usar(CUENTAS, (c) => c.generarCodigo(cliente)),
-    anularCodigo: (id) => usar(CUENTAS, (c) => c.anularCodigo(id)),
+    usarRodeo: (id, accion) => usar(String(id), accion),
+    ...Object.fromEntries(METODOS.map((m) => [m, (...datos) => usar(CUENTAS, (c) => c[m](...datos))])),
 
     // La cuenta y su rodeo se guardan juntos: no puede quedar una sin el otro.
-    crear: (dato, conCodigo) => usar(CUENTAS, (c) => c.crear(dato, conCodigo), ({ id }, { base, carpeta: suya }) => {
-      base.rodeoDe(id); // crea el archivo si todavía no existe
-      return [{ nombre: nombreDe(id), version: 0, contenido: readFileSync(archivoDeEmpresa(suya, id)) }];
-    }),
-
-    // Los intentos se cuentan en la nube, antes de comparar la clave, porque puede haber varias copias del programa.
-    async entrar(dato) {
-      const quien = identificar(dato.nombre).slice(0, 100);
-      const [{ n }] = await consultar(`INSERT INTO intentos AS i VALUES ($1, 1, now() + interval '1 minute')
-        ON CONFLICT (quien) DO UPDATE SET
-          n = CASE WHEN i.hasta < now() THEN 1 ELSE i.n + 1 END,
-          hasta = CASE WHEN i.hasta < now() OR i.n < ${MAX_INTENTOS} THEN now() + interval '1 minute' ELSE i.hasta END
-        RETURNING n`, [quien]);
-      if (n > MAX_INTENTOS) throw new ErrorDeDatos('Demasiados intentos. Esperá un minuto y probá de nuevo.', 429);
-      const empresa = await usar(CUENTAS, (c) => c.entrar(dato));
-      await consultar('DELETE FROM intentos WHERE quien = $1', [quien]);
-      return empresa;
-    },
-
-    async cambiarClave(nombre, clave) {
-      await sesiones.cerrarEmpresa(await usar(CUENTAS, (c) => c.cambiarClave(nombre, clave)));
-    },
+    // Si los datos ya estaban en GitHub, crear la cuenta los activa y no se tocan.
+    crear: (dato, conCodigo) => usar(CUENTAS, (c) => c.crear(dato, conCodigo), ({ id, nombre }, base) => (
+      actual?.archivos.has(`empresas/${id}/animales.md`) ? {} : archivosDeEmpresa(id, nombre, base.rodeoDe(id).tablas({ conCargas: true })))),
   };
 
-  // --- Sesiones: se guarda el resumen del token, no el token ---
-  const resumen = (token) => createHash('sha256').update(token).digest('hex');
+  // --- Sesiones: van firmadas en la cookie, sin guardarse. Cambiar la contraseña o suspender cambia la serie y las invalida ---
+  const llave = createHmac('sha256', secreto).update('sesiones').digest();
+  const sellar = (texto) => createHmac('sha256', llave).update(texto).digest();
   const sesiones = {
-    abrir: (token, { id, nombre }) => consultar('INSERT INTO sesiones VALUES ($1, $2, $3, $4)',
-      [resumen(token), id, nombre, new Date(Date.now() + DURACION_EN_INTERNET)]),
-    async leer(token) {
-      const [s] = await consultar('SELECT empresa_id AS id, nombre FROM sesiones WHERE token = $1 AND vence > now()', [resumen(token)]);
-      return s ?? null;
+    async abrir({ id }) {
+      const serie = await usar(CUENTAS, (c) => c.serieDe(id));
+      const texto = Buffer.from(JSON.stringify({ id, serie, vence: Date.now() + DURACION_EN_INTERNET })).toString('base64url');
+      return `${texto}.${sellar(texto).toString('base64url')}`;
     },
-    cerrarEmpresa: (id) => consultar('DELETE FROM sesiones WHERE empresa_id = $1', [id]),
-    cerrar: async (token) => { if (token) await consultar('DELETE FROM sesiones WHERE token = $1', [resumen(token)]); },
+    async leer(token) {
+      const [texto, sello = ''] = token.split('.');
+      const recibido = Buffer.from(sello, 'base64url'), bueno = sellar(texto);
+      if (recibido.length !== bueno.length || !timingSafeEqual(recibido, bueno)) return null;
+      const { id, serie, vence } = JSON.parse(Buffer.from(texto, 'base64url').toString());
+      if (!serie || vence < Date.now()) return null;
+      return usar(CUENTAS, (c) => (c.serieDe(id) === serie ? c.empresas().find((e) => e.id === id) : null));
+    },
+    cerrar() {}, // "Salir" borra la cookie del dispositivo
+    cerrarEmpresa() {},
   };
 
-  // --- Precios: cada fuente se guarda apenas se consulta ---
+  // --- Precios ---
+  let leidos = null; // { firma, datos }
+  async function leerPrecios() {
+    const { archivos } = await alDia();
+    const firma = firmar(archivos, PRECIOS), sha = archivos.get(ARCHIVO_PRECIOS);
+    if (leidos?.firma !== firma) leidos = { firma, datos: sha ? JSON.parse(await repositorio.leer(sha)) : {} };
+    return structuredClone(leidos);
+  }
   async function conPrecios(accion) {
-    const guardados = Object.fromEntries((await consultar('SELECT fuente, datos FROM precios')).map((f) => [f.fuente, f.datos]));
-    let pendiente = Promise.resolve();
+    const { datos: guardados } = await leerPrecios();
+    const cambios = {};
     const almacen = {
       leer: () => guardados,
-      guardar(id, cambios) {
-        guardados[id] = { ...guardados[id], ...cambios };
-        pendiente = pendiente.then(() => consultar(
-          'INSERT INTO precios AS p VALUES ($1, $2) ON CONFLICT (fuente) DO UPDATE SET datos = p.datos || excluded.datos', [id, JSON.stringify(cambios)]));
-        pendiente.catch(() => {}); // el error se informa al terminar
+      guardar(id, nuevo) {
+        guardados[id] = { ...guardados[id], ...nuevo };
+        cambios[id] = { ...cambios[id], ...nuevo };
       },
     };
     const resultado = await accion(crearPrecios(null, { almacen, traer }));
-    await pendiente;
-    return resultado;
+    if (!Object.keys(cambios).length) return resultado;
+    for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
+      const { firma, datos } = await leerPrecios();
+      for (const [id, c] of Object.entries(cambios)) datos[id] = { ...datos[id], ...c };
+      if (await guardar(PRECIOS, firma, { [ARCHIVO_PRECIOS]: `${JSON.stringify(datos, null, 2)}\n` }) !== null) return resultado;
+    }
+    throw new Error('No se pudieron guardar los precios.');
   }
-  const precios = {
-    estado: () => conPrecios((p) => p.estado()),
-    actualizar: (opciones) => conPrecios((p) => p.actualizar(opciones)),
-    fijarFlete: (dato) => conPrecios((p) => p.fijarFlete(dato)),
-  };
 
   return {
     cuentas,
     sesiones,
-    precios,
-
-    // Una copia por día de cada base, y limpieza de lo vencido.
-    async mantener() {
-      await consultar('INSERT INTO copias SELECT nombre, $1::date, contenido FROM bases ON CONFLICT DO NOTHING', [hoy()]);
-      await consultar('DELETE FROM copias WHERE dia <= $1::date - $2::int', [hoy(), COPIAS_A_GUARDAR]);
-      await consultar('DELETE FROM sesiones WHERE vence < now()');
-      await consultar('DELETE FROM intentos WHERE hasta < now()');
+    precios: {
+      estado: () => conPrecios((p) => p.estado()),
+      actualizar: (opciones) => conPrecios((p) => p.actualizar(opciones)),
+      fijarFlete: (dato) => conPrecios((p) => p.fijarFlete(dato)),
     },
-
-    // Pasa una carpeta de datos local a la nube. Nunca pisa lo que ya haya.
-    async subir(origen) {
-      if (!existsSync(join(origen, 'cuentas.db'))) throw new ErrorDeDatos('En esa carpeta no hay datos del sistema.');
-      const locales = abrirCuentas(origen);
-      const copia = join(carpeta, randomUUID());
-      try {
-        if (!locales.hayEmpresas()) throw new ErrorDeDatos('Todavía no hay empresas para subir.');
-        locales.copiarEn(copia);
-        const bases = [{ nombre: CUENTAS, version: 0, contenido: readFileSync(join(copia, 'cuentas.db')) },
-          ...locales.ids().map((id) => ({ nombre: nombreDe(id), version: 0, contenido: readFileSync(archivoDeEmpresa(copia, id)) }))];
-        await consultar('SELECT 1');
-        if (!await guardar(bases)) throw new ErrorDeDatos('La nube ya tiene datos: no se pisan. No se subió nada.', 409);
-        return bases.length - 1;
-      } finally {
-        locales.cerrar();
-        rmSync(copia, { recursive: true, force: true });
-      }
-    },
-
-    // Baja todo con la misma estructura que la carpeta `datos`.
-    async bajar(destino) {
-      if (existsSync(destino)) throw new ErrorDeDatos(`Ya existe ${destino}.`);
-      const filas = await consultar('SELECT nombre, contenido FROM bases');
-      if (!filas.length) throw new ErrorDeDatos('La nube todavía no tiene datos.');
-      for (const { nombre, contenido } of filas) {
-        const archivo = nombre === CUENTAS ? join(destino, 'cuentas.db') : archivoDeEmpresa(destino, nombre.slice(8));
-        mkdirSync(dirname(archivo), { recursive: true });
-        writeFileSync(archivo, contenido);
-      }
-      return filas.length - 1;
-    },
-
     cerrar() {
       for (const nombre of [...abiertas.keys()]) soltar(nombre);
       rmSync(carpeta, { recursive: true, force: true });

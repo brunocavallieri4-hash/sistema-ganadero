@@ -4,45 +4,35 @@ Para que cada empresa entre desde su computadora o celular. Hay dos caminos: Ver
 
 # En Vercel
 
-Vercel no conserva los archivos que escribe el programa. Por eso los datos van a una base Postgres (Neon), que se agrega desde el mismo panel. La versión de esta computadora sigue igual y no usa esa base.
+Vercel no conserva los archivos que escribe el programa. Por eso los datos se guardan en el repositorio privado [sistema-ganadero-datos](https://github.com/brunocavallieri4-hash/sistema-ganadero-datos), en archivos `.md`. No hace falta ninguna otra base de datos.
 
-**Costo:** el plan gratis de Vercel (Hobby) es solo para uso personal o no comercial. Para el trabajo de una empresa corresponde el plan Pro, que es pago. Neon tiene un plan gratis aparte, con límites.
+**Costo:** el plan gratis de Vercel (Hobby) es solo para uso personal o no comercial. Para el trabajo de una empresa corresponde el plan Pro, que es pago.
 
 ## Pasos
 
 1. En vercel.com, entrar con la cuenta de GitHub. **Add New → Project** y elegir el repositorio `sistema-ganadero`. No cambiar ninguna opción de armado.
-2. En **Environment Variables**, cargar estas dos antes de publicar:
+2. Crear el permiso para guardar los datos. En GitHub: **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+   - **Expiration:** sin vencimiento, o una fecha que vayas a recordar. Si vence, la página deja de funcionar hasta cargar uno nuevo.
+   - **Repository access:** **Only select repositories**, y marcar solo `sistema-ganadero-datos`.
+   - **Permissions → Repository permissions → Contents:** **Read and write**.
+3. En Vercel, en **Environment Variables**, cargar estas tres para Production:
 
 | Variable | Valor |
 |---|---|
+| `GITHUB_DATOS_TOKEN` | El permiso del paso 2 |
 | `CODIGO_ALTA` | Tu código maestro, de 12 caracteres o más. Sirve para crear tu empresa y para generar los códigos de tus clientes. No se comparte |
-| `CRON_SECRET` | Otro texto secreto, de 16 letras y números o más. Protege la tarea diaria |
+| `CRON_SECRET` | Otro texto secreto, de 16 letras y números o más. Protege la tarea diaria y las sesiones |
 
-3. Tocar **Deploy**. Todavía va a decir que falta `DATABASE_URL`: es lo esperado.
-4. En el proyecto, **Storage → Create Database → Neon**. Elegir la región **São Paulo** y conectarla al proyecto. Eso carga `DATABASE_URL` sola.
-5. En **Deployments**, en la última, **Redeploy**.
-6. Entrar por la dirección que termina en `.vercel.app`.
+4. Publicar: **Deployments**, en la última, **Redeploy**.
+5. Entrar por la dirección que termina en `.vercel.app` y crear tu empresa con el código maestro.
 
 Con un dominio propio, agregar también la variable `DOMINIO` (sin `https://`) y volver a publicar. El sistema atiende en una sola dirección; las de prueba que arma Vercel se rechazan a propósito.
 
-## Guardar los datos en el repositorio privado
+## Pasar los datos de una computadora
 
-Una vez por día, la versión publicada copia los datos en `.md` a `sistema-ganadero-datos`. Necesita un permiso que crea el dueño de la cuenta:
+La versión de la computadora ya sube sus datos a ese mismo repositorio. Para seguir desde la página, crear la cuenta **con el mismo nombre de empresa** y el código maestro: toma los datos que ya están. La contraseña es nueva.
 
-1. En GitHub: **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
-2. En **Repository access**, elegir **Only select repositories** y marcar solo `sistema-ganadero-datos`.
-3. En **Permissions → Repository permissions**, poner **Contents** en **Read and write**.
-4. Cargarlo en Vercel como `GITHUB_DATOS_TOKEN` y volver a publicar. Al vencer, hay que renovarlo.
-
-## Pasar los datos de esta computadora
-
-**Antes de crear ninguna empresa en la dirección nueva**, porque nunca se pisan datos que ya estén en la nube:
-
-1. Cerrar el sistema.
-2. En la carpeta del sistema, crear un archivo `.env.local` con una línea: `DATABASE_URL=` seguida de la dirección que muestra Neon. Es secreta: no se sube a GitHub y no hay que compartirla.
-3. Ejecutar `npm install` (una sola vez) y después `node administrar-nube.js subir`.
-
-Desde ese momento hay que usar solo la dirección de internet: las dos versiones no se sincronizan. Los precios de la calculadora no se pasan; se consultan de nuevo en la primera tarea diaria.
+Desde ese momento hay que usar solo la página. La versión de la computadora avisa y deja de subir.
 
 ## Sumar un cliente
 
@@ -58,10 +48,13 @@ Anular un código no borra una empresa ya creada. Si alguien conoce el código m
 
 ## Para tener en cuenta
 
-- **Copias:** todos los días se guarda una copia de cada empresa (quedan 30), en la misma base. Para tener una afuera: `node administrar-nube.js bajar`. La copia en `.md` del repositorio de datos también queda afuera.
+- **Límites de GitHub:** cada guardado tarda entre uno y dos segundos, y GitHub admite unos 80 por minuto y 500 por hora, sumando todas las empresas. Lo que pase de ahí queda en el dispositivo y se sube después. Alcanza para pocas empresas; con muchos clientes cargando a la vez va a hacer falta una base de datos.
+- **Historia:** cada guardado queda en la historia del repositorio. Sirve de copia de seguridad, pero también conserva lo que después se borra.
+- **Privacidad:** el repositorio tiene los datos de todas las empresas y sus contraseñas cifradas. No compartirlo ni hacerlo público. Si pasa a ser público, la página deja de funcionar.
+- **Copia afuera:** descargar ese repositorio. Para reconstruir todo en una computadora, `node restaurar.js carpeta-descargada`.
 - **Precios:** se actualizan a partir de las 8, con un segundo intento a partir de las 14. En el plan gratis pueden salir hasta una hora después. Si una fuente rechaza a los servidores de Vercel, queda el último precio y se avisa en la lista.
-- **Flete:** no se actualiza solo en la nube. Se carga con `node administrar-nube.js flete`.
-- **Olvido de contraseña:** `node administrar-nube.js clave`. Cierra las sesiones abiertas de esa empresa.
+- **Flete:** no se actualiza solo en la página. Se carga con `node administrar-nube.js flete`, o cada empresa pone el suyo en la calculadora.
+- **Olvido de contraseña:** en la pantalla **Clientes**, botón **Contraseña nueva**. Cierra las sesiones abiertas de esa empresa.
 - **Actualizaciones:** cada cambio del sistema que llega a GitHub se publica solo.
 - **Señal:** funciona sin conexión después de abrirlo una vez en cada dispositivo. Ver "Sin señal" en `LEEME.md`. La sesión dura 30 días.
 

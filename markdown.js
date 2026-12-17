@@ -34,19 +34,23 @@ function resumen(nombre, { animales }) {
     + (grupos.length ? `\n${aTabla(grupos, ['Campo', 'Potrero', 'Tipo', 'Animales'])}\n` : '');
 }
 
-// Devuelve { 'empresas/1/animales.md': texto, ... }. Sirve igual para la versión local y para la nube.
+export function archivosDeEmpresa(id, nombre, tablas) {
+  const archivos = { [`empresas/${id}/README.md`]: resumen(nombre, Object.fromEntries(Object.entries(tablas).map(([t, { filas }]) => [t, filas]))) };
+  for (const [tabla, { columnas, filas }] of Object.entries(tablas)) archivos[`empresas/${id}/${tabla}.md`] = `# ${tabla}\n\n${aTabla(filas, columnas)}\n`;
+  return archivos;
+}
+
+export const indiceDeEmpresas = (empresas) => '# Datos del sistema ganadero\n\nLos escribe el sistema. No los edites a mano: un error puede dejar a una empresa sin funcionar.\n\n'
+  + `${aTabla(empresas, ['id', 'nombre'])}\n\nCada empresa tiene su carpeta en \`empresas\`, con un resumen y un archivo por cada tipo de dato.\n`;
+
+// Todos los archivos de la versión local: { 'empresas/1/animales.md': texto, ... }.
 export async function escribirMarkdown(cuentas) {
   const archivos = {};
   const empresas = await cuentas.empresas();
   for (const { id, nombre } of empresas) {
-    const tablas = await cuentas.usarRodeo(id, (rodeo) => rodeo.tablas());
-    archivos[`empresas/${id}/README.md`] = resumen(nombre, Object.fromEntries(Object.entries(tablas).map(([t, { filas }]) => [t, filas])));
-    for (const [tabla, { columnas, filas }] of Object.entries(tablas)) {
-      archivos[`empresas/${id}/${tabla}.md`] = `# ${tabla}\n\n${aTabla(filas, columnas)}\n`;
-    }
+    Object.assign(archivos, archivosDeEmpresa(id, nombre, await cuentas.usarRodeo(id, (rodeo) => rodeo.tablas())));
   }
-  archivos['README.md'] = '# Datos del sistema ganadero\n\nLos escribe el sistema. No los edites a mano: se pisan con la próxima copia.\n\n'
-    + `${aTabla(empresas, ['id', 'nombre'])}\n\nCada empresa tiene su carpeta en \`empresas\`, con un resumen y un archivo por cada tipo de dato.\n`;
+  archivos['README.md'] = indiceDeEmpresas(empresas);
   return archivos;
 }
 

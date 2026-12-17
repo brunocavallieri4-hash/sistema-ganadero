@@ -1,155 +1,209 @@
-// Prueba la versión para Vercel contra un Postgres de prueba que corre adentro de la misma prueba.
+// Prueba la versión para Vercel contra un GitHub simulado, con las mismas respuestas que el real.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { abrirCuentas } from '../cuentas.js';
-import { escribirMarkdown } from '../markdown.js';
-
-// La versión local no necesita paquetes: sin "npm install", estas pruebas se saltean.
-const paquetes = await Promise.all([import('@electric-sql/pglite'), import('@electric-sql/pglite-socket'), import('../conexion.js'), import('../nube.js')])
-  .catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return null; });
-const opciones = { skip: paquetes ? false : 'falta npm install' };
+import { abrirRepositorio, huella } from '../github.js';
+import { escribirMarkdown, leerMarkdown } from '../markdown.js';
+import { crearNube } from '../nube.js';
 
 const clave = 'clave-de-prueba', CODIGO = 'codigo-de-prueba', CRON = 'secreto-de-prueba';
 const vaca = (caravana) => ({ caravana, color_caravana: 'Amarillo', tipo: 'Vaca', color: 'Negro', raza: 'Bonsmara', campo: 'Montes', potrero: 'Río' });
-let base, socket, direccion, carpeta;
-const abiertos = [];
 
-before(async () => {
-  if (!paquetes) return;
-  const [{ PGlite }, { PGLiteSocketServer }] = paquetes;
-  carpeta = mkdtempSync(join(tmpdir(), 'nube-'));
-  base = await PGlite.create();
-  socket = new PGLiteSocketServer({ db: base, port: 0, host: '127.0.0.1', maxConnections: 50 });
-  await socket.start();
-  direccion = `postgresql://postgres:postgres@${socket.getServerConn()}/postgres?sslmode=disable`;
-});
-after(async () => {
-  if (!paquetes) return;
-  for (const { nube, grupo } of abiertos) { nube.cerrar(); await grupo.end(); }
-  await socket.stop();
-  await base.close();
-  rmSync(carpeta, { recursive: true, force: true });
-});
-
-// Cada llamada es como una copia distinta del programa en Vercel: no comparten memoria.
-function copia(extra) {
-  const [, , { conectar }, { crearNube }] = paquetes;
-  const grupo = conectar(direccion);
-  const nube = crearNube(grupo, extra);
-  abiertos.push({ nube, grupo });
-  return nube;
+function githubSimulado(inicial = {}) {
+  const g = { privado: true, cabeza: 'c0', guardados: new Map([['c0', new Map(Object.entries(inicial))]]), fallar: null, pedidos: [] };
+  const textos = new Map(Object.values(inicial).map((t) => [huella(t), t]));
+  const r = (status, dato, etag = null) => ({ ok: status < 300, status, headers: { get: () => etag }, json: async () => dato });
+  g.archivos = () => Object.fromEntries(g.guardados.get(g.cabeza));
+  g.traer = async (url, { method, headers, body }) => {
+    const camino = url.replace('https://api.github.com', '');
+    g.pedidos.push(`${method} ${camino}`);
+    await new Promise((ok) => setTimeout(ok, Math.random() * 4));
+    if (headers.Authorization !== 'Bearer permiso') return r(401, {});
+    if (camino === '/repos/x/y') return r(200, { private: g.privado });
+    if (camino.startsWith('/repos/x/y/git/ref/')) return headers['If-None-Match'] === g.cabeza ? r(304) : r(200, { object: { sha: g.cabeza } }, g.cabeza);
+    if (camino.startsWith('/repos/x/y/git/trees/')) {
+      const archivos = g.guardados.get(camino.split('/').at(-1).split('?')[0]);
+      return r(200, { truncated: false, tree: [{ type: 'tree', path: 'empresas', sha: 'x' }, ...[...archivos].map(([path, t]) => ({ type: 'blob', path, sha: huella(t) }))] });
+    }
+    if (camino.startsWith('/repos/x/y/git/blobs/')) return r(200, { content: Buffer.from(textos.get(camino.split('/').at(-1))).toString('base64') });
+    assert.equal(camino, '/graphql');
+    const { input } = JSON.parse(body).variables;
+    if (g.fallar === 'antes') return r(502, {});
+    if (input.expectedHeadOid !== g.cabeza) return r(200, { data: { createCommitOnBranch: null }, errors: [{ type: Math.random() < 0.5 ? 'STALE_DATA' : 'FORBIDDEN', message: 'atrasado' }] });
+    const nuevos = new Map(g.guardados.get(g.cabeza));
+    for (const { path, contents } of input.fileChanges.additions) {
+      const t = Buffer.from(contents, 'base64').toString('utf8');
+      textos.set(huella(t), t);
+      nuevos.set(path, t);
+    }
+    g.cabeza = `c${g.guardados.size}`;
+    g.guardados.set(g.cabeza, nuevos);
+    if (g.fallar === 'despues') throw new TypeError('corte'); // se guardó, pero la respuesta no llegó
+    return r(200, { data: { createCommitOnBranch: { commit: { oid: g.cabeza } } } });
+  };
+  return g;
 }
 
-test('dos copias del programa ven las mismas empresas, sesiones y animales', opciones, async () => {
-  const a = copia(), b = copia();
+const abiertas = [];
+// Cada llamada es como una copia distinta del programa en Vercel: no comparten memoria.
+function copia(g, extra) {
+  const nube = crearNube(abrirRepositorio('x/y', 'permiso', { traer: g.traer }), { secreto: CRON, ...extra });
+  abiertas.push(nube);
+  return nube;
+}
+let g;
+before(() => { g = githubSimulado({ 'README.md': '# Inicio\n' }); });
+after(() => { for (const n of abiertas) n.cerrar(); });
+
+test('dos copias del programa ven las mismas empresas, sesiones y animales', async () => {
+  const a = copia(g), b = copia(g);
   assert.equal(await a.cuentas.hayEmpresas(), false);
   const empresa = await a.cuentas.crear({ nombre: 'Estancia Ñandú', clave });
-  assert.equal(await b.cuentas.hayEmpresas(), true);
-  assert.equal(Object.keys(await b.cuentas.usarRodeo(empresa.id, (r) => r.ubicaciones())).length, 3);
-  await a.sesiones.abrir('un-token', empresa);
-  assert.deepEqual(await b.sesiones.leer('un-token'), { id: empresa.id, nombre: 'Estancia Ñandú' });
-  await b.sesiones.cerrar('un-token');
-  assert.equal(await a.sesiones.leer('un-token'), null);
+  const c = copia(g);
+  assert.equal(await c.cuentas.hayEmpresas(), true);
+  assert.equal(Object.keys(await c.cuentas.usarRodeo(empresa.id, (r) => r.ubicaciones())).length, 3);
+  const token = await a.sesiones.abrir(empresa);
+  assert.deepEqual({ ...await c.sesiones.leer(token) }, { id: empresa.id, nombre: 'Estancia Ñandú' });
+  assert.equal(await c.sesiones.leer(`${token}x`), null);
+  assert.equal(await c.sesiones.leer('cualquiera'), null);
+  const [texto, sello] = token.split('.');
+  const otro = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(texto, 'base64url')), id: 2 })).toString('base64url');
+  assert.equal(await c.sesiones.leer(`${otro}.${sello}`), null);
 
   await a.cuentas.usarRodeo(empresa.id, (r) => r.crear(vaca('1')));
-  await b.cuentas.usarRodeo(empresa.id, (r) => r.crear(vaca('2')));
-  assert.deepEqual((await a.cuentas.usarRodeo(empresa.id, (r) => r.listar())).map((x) => x.caravana), ['1', '2']);
+  await c.cuentas.usarRodeo(empresa.id, (r) => r.crear(vaca('2')));
+  assert.deepEqual((await copia(g).cuentas.usarRodeo(empresa.id, (r) => r.listar())).map((x) => x.caravana), ['1', '2']);
 
   // La segunda empresa no ve nada de la primera.
   const otra = await b.cuentas.crear({ nombre: 'Los Robles', clave });
-  assert.deepEqual(await a.cuentas.usarRodeo(otra.id, (r) => [r.listar(), r.ubicaciones()]), [[], {}]);
+  assert.deepEqual(await copia(g).cuentas.usarRodeo(otra.id, (r) => [r.listar(), r.ubicaciones()]), [[], {}]);
 });
 
-test('cargas simultáneas desde dos dispositivos no se pisan', opciones, async () => {
-  const a = copia(), b = copia();
+test('cargas simultáneas desde dos dispositivos no se pisan', async () => {
+  const a = copia(g), b = copia(g);
   const numeros = Array.from({ length: 12 }, (_, i) => String(100 + i));
   await Promise.all(numeros.map((n, i) => (i % 2 ? a : b).cuentas.usarRodeo(1, (r) => r.crear(vaca(n)))));
-  const lista = (await copia().cuentas.usarRodeo(1, (r) => r.listar())).map((x) => x.caravana);
+  const lista = (await copia(g).cuentas.usarRodeo(1, (r) => r.listar())).map((x) => x.caravana);
   assert.deepEqual(lista.slice(-12), numeros);
-  // La misma caravana al mismo tiempo: entra una sola.
   const r = await Promise.allSettled([a, b].map((n) => n.cuentas.usarRodeo(1, (x) => x.crear(vaca('777')))));
   assert.deepEqual(r.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
 });
 
-test('si la nube falla al guardar, el cambio no queda a medias', opciones, async () => {
-  const a = copia();
-  await a.cuentas.usarRodeo(1, (r) => r.listar());
-  await base.exec(`CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'corte'; END $$;
-    CREATE TRIGGER falla BEFORE UPDATE ON bases FOR EACH ROW EXECUTE FUNCTION falla()`);
-  await assert.rejects(a.cuentas.usarRodeo(1, (r) => r.crear(vaca('888'))), /corte/);
-  await base.exec('DROP TRIGGER falla ON bases; DROP FUNCTION falla()');
+test('si GitHub falla, el cambio no queda a medias; si se guardó sin avisar, no se repite', async () => {
+  const a = copia(g);
+  const carga = (id, caravana) => a.cuentas.usarRodeo(1, (r) => r.aplicar({ id, dia: new Date().toLocaleDateString('sv-SE') }, () => r.crear(vaca(caravana))));
+  const id = Date.now() * 1000;
+  g.fallar = 'antes';
+  await assert.rejects(carga(id, '888'), /502/);
+  g.fallar = null;
   assert.ok(!(await a.cuentas.usarRodeo(1, (r) => r.listar())).some((x) => x.caravana === '888'));
-  await a.cuentas.usarRodeo(1, (r) => r.crear(vaca('888')));
+  g.fallar = 'despues';
+  await assert.rejects(carga(id, '888'), /conectar con GitHub/);
+  g.fallar = null;
+  assert.deepEqual({ ...await carga(id, '888') }, { repetida: true }); // el dispositivo reintenta la misma carga
+  assert.equal((await copia(g).cuentas.usarRodeo(1, (r) => r.listar())).filter((x) => x.caravana === '888').length, 1);
 });
 
-test('los intentos fallidos se cuentan entre todas las copias', opciones, async () => {
-  for (let i = 0; i < 5; i++) await assert.rejects(copia().cuentas.entrar({ nombre: 'los robles', clave: 'x' }), /no son correctas/);
-  await assert.rejects(copia().cuentas.entrar({ nombre: 'Los Robles', clave }), /Demasiados intentos/);
-  await base.exec("UPDATE intentos SET hasta = now() - interval '1 second'");
-  assert.equal((await copia().cuentas.entrar({ nombre: 'Los Robles', clave })).nombre, 'Los Robles');
+test('mirar no guarda nada, y sin cambios no se vuelve a bajar', async () => {
+  const a = copia(g);
+  await a.cuentas.usarRodeo(1, (r) => r.listar());
+  const antes = g.cabeza;
+  await new Promise((r) => setTimeout(r, 1050));
+  g.pedidos.length = 0;
+  await a.cuentas.usarRodeo(1, (r) => r.listar());
+  await a.precios.estado();
+  assert.deepEqual(g.pedidos, ['GET /repos/x/y/git/ref/heads/main']);
+  assert.equal(g.cabeza, antes);
 });
 
-test('cambiar la contraseña cierra las sesiones de esa empresa', opciones, async () => {
-  const a = copia();
-  await a.sesiones.abrir('t1', { id: 1, nombre: 'Estancia Ñandú' });
-  await a.sesiones.abrir('t2', { id: 2, nombre: 'Los Robles' });
-  await a.cuentas.cambiarClave('los robles', 'otra-clave-nueva');
-  assert.equal(await a.sesiones.leer('t2'), null);
-  assert.equal((await a.sesiones.leer('t1')).id, 1);
+test('frena los intentos fallidos, y cambiar la contraseña o suspender cierra las sesiones', async () => {
+  const a = copia(g);
+  for (let i = 0; i < 5; i++) await assert.rejects(a.cuentas.entrar({ nombre: 'los robles', clave: 'x' }), /no son correctas/);
+  await a.cuentas.usarRodeo(1, (r) => r.crear(vaca('555'))); // un cambio en el medio no reinicia la cuenta
+  await assert.rejects(a.cuentas.entrar({ nombre: 'Los Robles', clave }), /Demasiados intentos/);
+
+  const b = copia(g);
+  const empresa = await b.cuentas.entrar({ nombre: 'Los Robles', clave });
+  const t1 = await b.sesiones.abrir(empresa), propia = await b.sesiones.abrir({ id: 1 });
+  const { clave: nueva } = await b.cuentas.renovarClave(2);
+  assert.equal(await copia(g).sesiones.leer(t1), null);
+  assert.equal((await copia(g).sesiones.leer(propia)).id, 1);
+  await assert.rejects(b.cuentas.entrar({ nombre: 'Los Robles', clave }), /no son correctas/);
+  const t2 = await b.sesiones.abrir(await b.cuentas.entrar({ nombre: 'Los Robles', clave: nueva }));
+  await b.cuentas.suspender(2, true);
+  const c = copia(g);
+  assert.equal(await c.sesiones.leer(t2), null);
+  await assert.rejects(c.cuentas.entrar({ nombre: 'Los Robles', clave: nueva }), /suspendida/);
+  await c.cuentas.suspender(2, false);
+  assert.equal(await c.sesiones.leer(t2), null);
+  assert.equal((await c.cuentas.entrar({ nombre: 'Los Robles', clave: nueva })).id, 2);
 });
 
-test('una empresa suspendida no entra en ninguna copia y conserva sus datos', opciones, async () => {
-  const a = copia(), entrar = () => copia().cuentas.entrar({ nombre: 'Los Robles', clave: 'otra-clave-nueva' });
-  await a.sesiones.abrir('t3', { id: 2, nombre: 'Los Robles' });
-  await a.cuentas.suspender(2, true);
-  await a.sesiones.cerrarEmpresa(2);
-  assert.equal(await copia().sesiones.leer('t3'), null);
-  await assert.rejects(entrar(), /suspendida/);
-  await a.cuentas.cambiarClave('Los Robles', 'otra-clave-nueva'); // se puede, y no la reactiva
-  await assert.rejects(entrar(), /suspendida/);
-  await a.cuentas.suspender(2, false);
-  assert.equal((await entrar()).id, 2);
-});
-
-test('los precios se guardan por fuente y la tarea diaria deja una sola copia por día', opciones, async () => {
-  const a = copia({ traer: async () => { throw new Error('fuente caída'); } });
+test('los precios se guardan sin pisar los de otra copia', async () => {
+  const a = copia(g, { traer: async () => { throw new Error('fuente caída'); } });
+  await a.precios.estado();
+  await copia(g).precios.fijarFlete({ arranque: 300000, km: 5500, dato: '2026-11-01', url: 'https://example.com/' });
   await a.precios.actualizar({ reintentar: true });
-  assert.equal((await copia().precios.estado()).maiz.error, 'fuente caída');
-  await a.precios.fijarFlete({ arranque: 300000, km: 5500, dato: '2026-11-01', url: 'https://example.com/' });
-  const p = await copia().precios.estado();
+  const p = await copia(g).precios.estado();
   assert.deepEqual(p.flete.valor, { arranque: 300000, km: 5500 });
   assert.equal(p.maiz.error, 'fuente caída');
-  await a.mantener();
-  await a.mantener();
-  assert.equal((await base.query('SELECT count(*)::int n FROM copias')).rows[0].n, 3);
 });
 
-test('los datos de la nube también salen en .md', opciones, async () => {
-  const archivos = await escribirMarkdown(copia().cuentas);
-  assert.match(archivos['README.md'], /Estancia Ñandú[^]*Los Robles/);
-  assert.match(archivos['empresas/1/animales.md'], /\| 888 \|/);
+test('toma los datos que subió la computadora: el dueño los activa poniendo su contraseña', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nube-'));
+  const local = abrirCuentas(join(dir, 'local'));
+  try {
+    const { id } = await local.crear({ nombre: 'Mi Campo S.A.', clave: 'la-de-la-computadora' });
+    const ternero = local.rodeoDe(id).crear({ ...vaca('50'), kilos: 410 });
+    local.rodeoDe(id).registrarProblema(ternero.id, { problema: 'Tratamiento especial', detalle: 'renguea | pata' });
+    const h = githubSimulado(await escribirMarkdown(local));
+    const a = copia(h);
+    assert.equal(await a.cuentas.hayEmpresas(), false);
+    await assert.rejects(a.cuentas.entrar({ nombre: 'Mi Campo S.A.', clave: '' }), /no son correctas/);
+    await assert.rejects(a.cuentas.generarCodigo('Ana'), /Primero/);
+    await assert.rejects(a.cuentas.crear({ nombre: 'Mi Campo S.A.', clave, codigo: 'x' }, true), /código/);
+    const antes = h.archivos();
+    assert.deepEqual(await a.cuentas.crear({ nombre: 'mi campo s.a.', clave }), { id, nombre: 'Mi Campo S.A.' });
+    for (const [c, t] of Object.entries(antes)) if (c.startsWith('empresas/')) assert.equal(h.archivos()[c], t, c);
+    const b = copia(h);
+    assert.equal((await b.cuentas.entrar({ nombre: 'Mi Campo S.A.', clave })).id, id);
+    assert.deepEqual(await b.cuentas.usarRodeo(id, (r) => r.tablas()), local.rodeoDe(id).tablas());
+    await assert.rejects(b.cuentas.crear({ nombre: 'Mi Campo S.A.', clave }), /Ya hay/);
+    assert.ok(!JSON.stringify(h.archivos()).includes(clave));
+
+    // Y todo se puede reconstruir en una computadora con lo que hay en GitHub.
+    for (const [c, t] of Object.entries(h.archivos())) {
+      mkdirSync(dirname(join(dir, 'bajado', c)), { recursive: true });
+      writeFileSync(join(dir, 'bajado', c), t);
+    }
+    const otra = abrirCuentas(join(dir, 'otra'));
+    assert.equal(await leerMarkdown(join(dir, 'bajado'), otra, async () => clave), 1);
+    assert.deepEqual(otra.rodeoDe(1).tablas(), local.rodeoDe(id).tablas());
+    otra.cerrar();
+  } finally {
+    local.cerrar();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-test('baja una copia completa y no pisa la nube al subir', opciones, async () => {
-  const destino = join(carpeta, 'bajada');
-  assert.equal(await copia().bajar(destino), 2);
-  const local = abrirCuentas(destino);
-  const { id } = await local.entrar({ nombre: 'Estancia Ñandú', clave });
-  assert.ok(local.rodeoDe(id).listar().length > 12);
-  local.cerrar();
-  await assert.rejects(copia().subir(destino), /ya tiene datos/);
-  await base.exec('TRUNCATE bases');
-  assert.equal(await copia().subir(destino), 2);
-  assert.ok((await copia().cuentas.usarRodeo(id, (r) => r.listar())).length > 12);
-  assert.ok(existsSync(destino));
+test('no funciona con un repositorio público, un permiso vencido ni datos incompletos', async () => {
+  const h = githubSimulado({ 'README.md': '# x\n\n| id | nombre |\n| --- | --- |\n| 1 | Campo |\n' });
+  await assert.rejects(copia(h).cuentas.usarRodeo(1, (r) => r.listar()), /Faltan los datos/);
+  h.privado = false;
+  await assert.rejects(copia(h).cuentas.hayEmpresas(), /público/);
+  const vencida = crearNube(abrirRepositorio('x/y', 'otro', { traer: h.traer }), { secreto: CRON });
+  await assert.rejects(vencida.cuentas.hayEmpresas(), /venció/);
+  vencida.cerrar();
 });
 
-test('la entrada de Vercel atiende con dominio, código y secreto', opciones, async () => {
-  Object.assign(process.env, { DATABASE_URL: direccion, CODIGO_ALTA: CODIGO, CRON_SECRET: CRON, DOMINIO: 'rodeo.example' });
+test('la entrada de Vercel atiende con dominio, código y secreto', async () => {
+  Object.assign(process.env, { GITHUB_DATOS_TOKEN: 'permiso', CODIGO_ALTA: CODIGO, CRON_SECRET: CRON, DOMINIO: 'rodeo.example' });
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, o) => g.traer(url.replace('brunocavallieri4-hash/sistema-ganadero-datos', 'x/y'), o);
   const { default: atender } = await import('../api/index.js');
   const s = createServer(atender);
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
@@ -163,6 +217,7 @@ test('la entrada de Vercel atiende con dominio, código y secreto', opciones, as
       ok({ estado: res.statusCode, cuerpo: Buffer.concat(partes), cookie: res.headers['set-cookie']?.[0] });
     }).on('error', mal).end(dato && JSON.stringify(dato));
   });
+  const post = async (path, dato) => JSON.parse((await pedir(path, { metodo: 'POST', dato })).cuerpo);
   try {
     assert.equal((await pedir('/api/sesion', { host: 'otro.example' })).estado, 403);
     assert.equal((await pedir('/api/animales')).estado, 401);
@@ -170,28 +225,29 @@ test('la entrada de Vercel atiende con dominio, código y secreto', opciones, as
     assert.equal((await pedir('/api/diario', { Authorization: 'Bearer otro' })).estado, 401);
     assert.equal((await pedir('/api/empresas', { metodo: 'POST', dato: { nombre: 'Intrusa', clave } })).estado, 403);
     const entrada = await pedir('/api/sesion', { metodo: 'POST', dato: { nombre: 'Estancia Ñandú', clave } });
-    assert.match(entrada.cookie, /HttpOnly; SameSite=Strict; Path=\/; Secure/);
+    assert.match(entrada.cookie, /HttpOnly; SameSite=Strict; Path=\/; Secure; Max-Age=2592000/); // 30 días: aguanta en el campo
     assert.equal((await pedir('/api/animales', { metodo: 'POST', dato: vaca('999') })).estado, 200);
     assert.ok(JSON.parse((await pedir('/api/animales')).cuerpo).some((x) => x.caravana === '999'));
     assert.equal(JSON.parse((await pedir('/api/calculadora')).cuerpo).precios.flete.valor.km, 5500);
     assert.equal((await pedir('/api/stock.xlsx?empresa=1')).cuerpo.subarray(0, 2).toString(), 'PK');
-    assert.match(entrada.cookie, /Max-Age=2592000/); // 30 días: la sesión aguanta en el campo
     const id = Date.now() * 1000, dia = new Date().toLocaleDateString('sv-SE');
     const operaciones = [{ id, dia, metodo: 'POST', camino: 'animales', dato: vaca('S1') }, { id: id + 1000, dia, metodo: 'POST', camino: 'animales', dato: vaca('999') }];
-    for (let i = 0; i < 2; i++) {
-      const { resultados } = JSON.parse((await pedir('/api/operaciones', { metodo: 'POST', dato: { operaciones } })).cuerpo);
-      assert.deepEqual(resultados.map((r) => r.ok), [true, false]);
-    }
+    for (let i = 0; i < 2; i++) assert.deepEqual((await post('/api/operaciones', { operaciones })).resultados.map((r) => r.ok), [true, false]);
     assert.equal(JSON.parse((await pedir('/api/animales')).cuerpo).filter((x) => x.caravana === 'S1').length, 1);
     assert.equal((await pedir('/api/base')).cuerpo.readUInt16BE(0), 0x1f8b); // comprimida
-    const { codigo } = JSON.parse((await pedir('/api/clientes', { metodo: 'POST', dato: { maestro: CODIGO, cliente: 'Cliente' } })).cuerpo);
-    const c = copia(); // otra copia del programa: el código vale en todas, y una sola vez
-    const altas = await Promise.allSettled([c, copia()].map((n, i) => n.cuentas.crear({ nombre: `Del cliente ${i}`, clave, codigo }, true)));
+    const { codigo } = await post('/api/clientes', { maestro: CODIGO, cliente: 'Cliente' });
+    // Dos copias a la vez: el código vale en todas, y una sola vez.
+    const altas = await Promise.allSettled([copia(g), copia(g)].map((n, i) => n.cuentas.crear({ nombre: `Del cliente ${i}`, clave, codigo }, true)));
     assert.deepEqual(altas.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
+    const c = copia(g);
     assert.match((await c.cuentas.codigos())[0].empresa, /^Del cliente/);
     assert.deepEqual(await c.cuentas.usarRodeo(altas.find((x) => x.value).value.id, (x) => x.listar()), []);
+    g.fallar = 'antes';
+    assert.ok((await pedir('/api/animales', { metodo: 'POST', dato: vaca('1001') })).estado >= 500); // el dispositivo la guarda y reintenta
     assert.equal((await pedir('/salud')).estado, 200);
   } finally {
+    g.fallar = null;
+    globalThis.fetch = real;
     s.closeAllConnections();
     await new Promise((ok) => s.close(ok));
   }

@@ -26,6 +26,12 @@ export function crearRespaldoGit(raiz, cuentas, {
   async function subir() {
     try {
       if (!existsSync(join(carpeta, '.git'))) await git(raiz, 'clone', remoto, carpeta);
+      // Cuando la página de internet toma los datos, esta computadora deja de escribirlos: pisaría lo nuevo con lo viejo.
+      await git(carpeta, 'fetch').catch(() => {}); // sin internet se sigue con lo último que se sabe
+      if (await git(carpeta, 'ls-tree', '--name-only', '@{upstream}', 'sistema/empresas.md')) {
+        estado.error = 'Estos datos ya se manejan desde la página de internet. Lo que cargues en esta computadora no llega ahí.';
+        return estado;
+      }
       for (const [camino, texto] of Object.entries(await escribirMarkdown(cuentas))) {
         const archivo = join(carpeta, camino);
         if (existsSync(archivo) && readFileSync(archivo, 'utf8') === texto) continue;

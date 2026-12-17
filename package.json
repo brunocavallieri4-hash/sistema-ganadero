@@ -9,12 +9,5 @@
   "scripts": {
     "start": "node servidor.js --abrir",
     "test": "node --test"
-  },
-  "dependencies": {
-    "pg": "^8.23.1"
-  },
-  "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3",
-    "@electric-sql/pglite-socket": "^0.3.4"
   }
 }

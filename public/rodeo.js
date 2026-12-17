@@ -795,18 +795,19 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     },
 
     // Todo el contenido, tabla por tabla. Sin orden fijo, dos copias iguales parecerían distintas.
-    tablas: () => Object.fromEntries(TABLAS.map((t) => {
+    // conCargas agrega los números de las cargas ya aplicadas en los últimos 90 días, para no repetirlas.
+    tablas: ({ conCargas = false } = {}) => Object.fromEntries([...TABLAS, ...(conCargas ? ['operaciones'] : [])].map((t) => {
       const columnas = db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all().map((c) => c.name);
-      return [t, { columnas, filas: db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all() }];
+      return [t, { columnas, filas: db.prepare(`SELECT * FROM ${t}${t === 'operaciones' ? ` WHERE id > ${(Date.now() - 90 * 86_400_000) * 1000}` : ''} ORDER BY 1`).all() }];
     })),
 
     // Reemplaza todo el contenido por el de `tablas`: { animales: [{ id, caravana... }], ... }.
     cargarTablas: (tablas) => junto(() => {
       db.exec('PRAGMA defer_foreign_keys = ON'); // un ternero puede estar antes que su madre
-      for (const t of TABLAS) {
-        if (!tablas[t]) throw new Error(`Falta la tabla ${t}.`);
+      if (!tablas.animales) throw new Error('Falta la tabla animales.');
+      for (const t of [...TABLAS, 'operaciones']) {
         db.exec(`DELETE FROM ${t}`);
-        if (!tablas[t].length) continue;
+        if (!tablas[t]?.length) continue; // una tabla agregada después no está en los datos viejos
         const usadas = db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all().map((c) => c.name).filter((c) => c in tablas[t][0]);
         const agregar = db.prepare(`INSERT INTO ${t} (${usadas.join(', ')}) VALUES (${usadas.map(() => '?').join(', ')})`);
         for (const fila of tablas[t]) agregar.run(...usadas.map((c) => fila[c]));

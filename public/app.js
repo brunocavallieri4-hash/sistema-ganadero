@@ -1035,7 +1035,7 @@ $('#salir').onclick = async () => {
 // El código maestro queda solo en la memoria de esta página: al cerrarla hay que volver a ponerlo.
 let maestro = '';
 
-async function verClientes(nuevo) {
+async function verClientes({ nuevo, renovada } = {}) {
   document.title = 'Clientes';
   const volver = empresa ? '' : '<button class="enlace" id="volver">Volver al ingreso</button>';
   const alVolver = () => { if ($('#volver')) $('#volver').onclick = () => { location.hash = '#/'; location.reload(); }; };
@@ -1067,6 +1067,9 @@ async function verClientes(nuevo) {
       <p class="codigo">${esc(nuevo.codigo)}</p>
       <p>Copialo ahora: no se vuelve a mostrar. Sirve una sola vez y vence en ${nuevo.dias} días.</p>
       <div class="acciones"><button class="principal" id="copiar">Copiar mensaje para enviar</button></div></section>` : ''}
+    ${renovada ? `<section class="seccion codigo-nuevo"><h2>Contraseña nueva de ${esc(renovada.nombre)}</h2>
+      <p class="codigo">${esc(renovada.clave)}</p>
+      <p>Copiala ahora, con los guiones: no se vuelve a mostrar. La anterior ya no sirve.</p></section>` : ''}
     <section class="seccion"><h2>Cliente nuevo</h2>
       <form class="seccion" id="generar">
         <div class="campo"><label for="cliente">Nombre del cliente</label><input id="cliente" required minlength="2" maxlength="60" autocomplete="off"></div>
@@ -1075,8 +1078,9 @@ async function verClientes(nuevo) {
       </form></section>
     ${empresas.length ? `<section class="seccion"><h2>Empresas</h2>
       <ul class="lista">${empresas.map((e) => `<li><div><strong>${esc(e.nombre)}</strong><br>${
-        e.suspendida ? `<span class="problema">Suspendida desde el ${dia(e.suspendida)}</span>` : `<span class="tenue">${e.propia ? 'Tu empresa' : 'Activa'}</span>`}</div>${
-        e.propia ? '' : `<button data-suspender="${e.id}">${e.suspendida ? 'Reactivar' : 'Suspender'}</button>`}</li>`).join('')}</ul></section>` : ''}
+        e.suspendida ? `<span class="problema">Suspendida desde el ${dia(e.suspendida)}</span>` : `<span class="tenue">${e.sinActivar ? 'Sin activar' : e.propia ? 'Tu empresa' : 'Activa'}</span>`}</div><div class="acciones">${
+        e.sinActivar ? '' : `<button class="enlace" data-renovar="${e.id}">Contraseña nueva</button>`}${
+        e.propia || e.sinActivar ? '' : `<button data-suspender="${e.id}">${e.suspendida ? 'Reactivar' : 'Suspender'}</button>`}</div></li>`).join('')}</ul></section>` : ''}
     <section class="seccion"><h2>Códigos generados</h2>
       ${codigos.length ? `<ul class="lista">${codigos.map((c) => `<li><div><strong>${esc(c.cliente)}</strong><br>${
         c.usado ? `<span>Creó la empresa ${esc(c.empresa ?? '')} el ${dia(c.usado)}</span>`
@@ -1092,7 +1096,7 @@ async function verClientes(nuevo) {
       avisar('Mensaje copiado');
     } catch { prompt('Copiá el mensaje:', mensaje); }
   };
-  alEnviar($('#generar'), async () => verClientes(await api('clientes', 'POST', { maestro, cliente: $('#cliente').value })));
+  alEnviar($('#generar'), async () => verClientes({ nuevo: await api('clientes', 'POST', { maestro, cliente: $('#cliente').value }) }));
   vista.querySelectorAll('[data-suspender]').forEach((b) => {
     b.onclick = async () => {
       const e = empresas.find((x) => x.id === Number(b.dataset.suspender));
@@ -1104,6 +1108,14 @@ async function verClientes(nuevo) {
         avisar(si ? `${e.nombre} quedó suspendida` : `${e.nombre} ya puede entrar`);
       } catch (x) { avisar(x.message); }
       verClientes().catch((x) => avisar(x.message));
+    };
+  });
+  vista.querySelectorAll('[data-renovar]').forEach((b) => {
+    b.onclick = async () => {
+      const e = empresas.find((x) => x.id === Number(b.dataset.renovar));
+      if (!confirm(`¿Generar una contraseña nueva para ${e.nombre}? La actual deja de servir y hay que entrar de nuevo en todos sus dispositivos.`)) return;
+      b.disabled = true;
+      try { await verClientes({ renovada: await api('clientes/clave', 'POST', { maestro, id: e.id }) }); } catch (x) { avisar(x.message); b.disabled = false; }
     };
   });
   vista.querySelectorAll('[data-anular]').forEach((b) => {

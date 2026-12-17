@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirCuentas } from '../cuentas.js';
-import { exigirPrivado, subirArchivos } from '../github.js';
+import { exigirPrivado } from '../github.js';
 import { aTabla, deTabla, leerMarkdown } from '../markdown.js';
 import { crearRespaldoGit } from '../respaldo.js';
 
@@ -73,31 +73,25 @@ test('guarda los datos en .md, no repite, avisa si falla, frena si es público y
     assert.deepEqual(recuperado.rodeoDe(id).listar(), rodeo.listar());
     assert.deepEqual(recuperado.rodeoDe(2).tablas(), cuentas.rodeoDe(b.id).tablas());
     recuperado.cerrar();
+
+    // Cuando la página de internet toma los datos, la computadora no los pisa y avisa.
+    mkdirSync(join(clon, 'sistema'));
+    writeFileSync(join(clon, 'sistema', 'empresas.md'), 'x');
+    git(clon, 'add', '--all');
+    git(clon, '-c', 'user.name=P', '-c', 'user.email=p@example.com', 'commit', '-m', 'Internet');
+    git(clon, 'push', 'origin', 'HEAD:main');
+    rodeo.crear({ ...vaca, caravana: '5' });
+    assert.match((await respaldo.subir()).error, /página de internet/);
+    assert.equal(subidos(), 4);
   } finally {
     cuentas.cerrar();
     rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
-test('GitHub: solo sube a un repositorio privado y solo lo que cambió', async () => {
-  const responder = (estado, dato) => ({ ok: estado < 300, status: estado, json: async () => dato });
-  await exigirPrivado('x/y', async () => responder(404));
-  await assert.rejects(exigirPrivado('x/y', async () => responder(200)), /es público/);
-  await assert.rejects(exigirPrivado('x/y', async () => responder(403)), /no se pudo comprobar/);
-
-  const pedidos = [];
-  const github = (privado) => async (url, { method, body }) => {
-    const camino = url.split('/repos/x/y')[1];
-    pedidos.push([method, camino, body && JSON.parse(body)]);
-    if (camino === '') return responder(200, { private: privado, default_branch: 'main' });
-    if (camino === '/git/ref/heads/main') return responder(200, { object: { sha: 'c1' } });
-    // Huella conocida de git para "hello\n".
-    if (method === 'GET') return responder(200, { tree: [{ path: 'igual.md', sha: 'ce013625030ba8dba906f756967f9e9ca394464a' }] });
-    return responder(200, { sha: 'nuevo' });
-  };
-  await assert.rejects(subirArchivos('x/y', 't', { 'a.md': '1' }, github(false)), /público/);
-  assert.equal(await subirArchivos('x/y', 't', { 'igual.md': 'hello\n' }, github(true)), 0);
-  assert.ok(pedidos.every(([m]) => m === 'GET'));
-  assert.equal(await subirArchivos('x/y', 't', { 'igual.md': 'hello\n', 'a.md': '1' }, github(true)), 1);
-  assert.deepEqual(pedidos.find(([m, c]) => m === 'POST' && c === '/git/trees')[2].tree.map((t) => t.path), ['a.md']);
+test('solo sube a un repositorio privado', async () => {
+  const responder = (estado) => async () => ({ ok: estado < 300, status: estado });
+  await exigirPrivado('x/y', responder(404));
+  await assert.rejects(exigirPrivado('x/y', responder(200)), /es público/);
+  await assert.rejects(exigirPrivado('x/y', responder(403)), /no se pudo comprobar/);
 });
