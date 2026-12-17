@@ -50,7 +50,7 @@ Desde ese momento hay que usar solo la dirección de internet: las dos versiones
 - **Precios:** se actualizan a partir de las 8, con un segundo intento a partir de las 14. En el plan gratis pueden salir hasta una hora después. Si una fuente rechaza a los servidores de Vercel, queda el último precio y se avisa en la lista.
 - **Flete:** no se actualiza solo en la nube. Se carga con `node administrar-nube.js flete`.
 - **Olvido de contraseña:** `node administrar-nube.js clave`. Cierra las sesiones abiertas de esa empresa.
-- **Actualizaciones:** cada cambio del sistema que llega a GitHub se publica solo. Los respaldos de datos no.
+- **Actualizaciones:** cada cambio del sistema que llega a GitHub se publica solo.
 - **Señal:** funciona sin conexión después de abrirlo una vez en cada dispositivo. Ver "Sin señal" en `LEEME.md`. La sesión dura 30 días.
 
 # En un servicio con disco propio

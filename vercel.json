@@ -3,7 +3,6 @@
   "framework": null,
   "outputDirectory": "public",
   "regions": ["gru1"],
-  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ':(exclude)respaldo' || exit 1",
   "functions": { "api/index.js": { "maxDuration": 300 } },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
