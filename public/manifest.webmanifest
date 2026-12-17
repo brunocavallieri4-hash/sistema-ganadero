@@ -1,0 +1,13 @@
+{
+  "name": "Rodeo",
+  "short_name": "Rodeo",
+  "lang": "es-AR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17281d",
+  "theme_color": "#17281d",
+  "icons": [
+    { "src": "/icono-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

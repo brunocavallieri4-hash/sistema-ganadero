@@ -9,6 +9,18 @@ Registro del rodeo por número de caravana: cuántos animales hay, dónde están
 
 Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
+## Sin señal
+
+- **Preparar cada dispositivo:** abrilo una vez con señal, entrá con la empresa y esperá unos segundos. Desde ahí se abre y se usa sin señal.
+- **En el celular, agregalo a la pantalla de inicio** (menú del navegador, "Agregar a pantalla de inicio"). En iPhone es importante: si no, Safari puede borrar los datos después de unos días sin usarlo.
+- **Qué funciona:** buscar, cargar, editar, mover, pesar, tacto, sanidad, bajas, campos y la calculadora, con las mismas reglas de siempre. Para entrar, crear empresas y bajar el Excel hace falta señal.
+- **Subida:** lo cargado queda en el dispositivo y se sube solo cuando vuelve la señal, con el sistema abierto. Si lo cerraste, se sube al volver a abrirlo. Una franja amarilla muestra cuántas cargas faltan.
+- **Si dos dispositivos cambian lo mismo:** al editar un animal se mandan solo los datos modificados. Si los dos cambiaron el mismo dato, queda el último que sube.
+- **Si una carga ya no corresponde** (por ejemplo, otro vendió ese animal), queda en "Cargas por subir" con el motivo, para reintentar o descartar. Las demás suben igual.
+- Cada carga conserva el día en que se hizo, según el reloj del dispositivo.
+- **Cuidado:** hasta que suban, las cargas están solo en ese dispositivo. No borres los datos del navegador.
+- Los datos de la empresa quedan guardados en el dispositivo, así que usá bloqueo de pantalla. "Salir" los borra, y no deja salir si falta subir algo.
+
 ## Empresas
 
 - La primera vez, creá la cuenta con el nombre de la empresa y una contraseña. Para sumar otra: "Salir" y después "Crear cuenta para otra empresa".

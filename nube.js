@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DURACION_SESION } from './atencion.js';
+import { DURACION_EN_INTERNET } from './atencion.js';
 import { abrirCuentas, identificar } from './cuentas.js';
 import { abrirRodeo, ErrorDeDatos, hoy } from './datos.js';
 import { crearPrecios } from './precios.js';
@@ -120,7 +120,7 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
       }
       await new Promise((r) => setTimeout(r, Math.random() * 50 * (vuelta + 1)));
     }
-    throw new ErrorDeDatos('Otro dispositivo está guardando al mismo tiempo. Probá de nuevo.', 409);
+    throw new ErrorDeDatos('Otro dispositivo está guardando al mismo tiempo. Probá de nuevo.', 503);
   });
 
   const cuentas = {
@@ -159,7 +159,7 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
   const resumen = (token) => createHash('sha256').update(token).digest('hex');
   const sesiones = {
     abrir: (token, { id, nombre }) => consultar('INSERT INTO sesiones VALUES ($1, $2, $3, $4)',
-      [resumen(token), id, nombre, new Date(Date.now() + DURACION_SESION)]),
+      [resumen(token), id, nombre, new Date(Date.now() + DURACION_EN_INTERNET)]),
     async leer(token) {
       const [s] = await consultar('SELECT empresa_id AS id, nombre FROM sesiones WHERE token = $1 AND vence > now()', [resumen(token)]);
       return s ?? null;

@@ -162,6 +162,15 @@ test('la entrada de Vercel atiende con dominio, código y secreto', opciones, as
     assert.ok(JSON.parse((await pedir('/api/animales')).cuerpo).some((x) => x.caravana === '999'));
     assert.equal(JSON.parse((await pedir('/api/calculadora')).cuerpo).precios.flete.valor.km, 5500);
     assert.equal((await pedir('/api/stock.xlsx?empresa=1')).cuerpo.subarray(0, 2).toString(), 'PK');
+    assert.match(entrada.cookie, /Max-Age=2592000/); // 30 días: la sesión aguanta en el campo
+    const id = Date.now() * 1000, dia = new Date().toLocaleDateString('sv-SE');
+    const operaciones = [{ id, dia, metodo: 'POST', camino: 'animales', dato: vaca('S1') }, { id: id + 1000, dia, metodo: 'POST', camino: 'animales', dato: vaca('999') }];
+    for (let i = 0; i < 2; i++) {
+      const { resultados } = JSON.parse((await pedir('/api/operaciones', { metodo: 'POST', dato: { operaciones } })).cuerpo);
+      assert.deepEqual(resultados.map((r) => r.ok), [true, false]);
+    }
+    assert.equal(JSON.parse((await pedir('/api/animales')).cuerpo).filter((x) => x.caravana === 'S1').length, 1);
+    assert.equal((await pedir('/api/base')).cuerpo.readUInt16BE(0), 0x1f8b); // comprimida
     assert.equal((await pedir('/salud')).estado, 200);
   } finally {
     s.closeAllConnections();

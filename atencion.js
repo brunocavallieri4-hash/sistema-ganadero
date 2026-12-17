@@ -2,13 +2,24 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { ErrorDeDatos, hoy, LISTAS } from './datos.js';
+import { gzipSync } from 'node:zlib';
+import { ErrorDeDatos, hoy } from './datos.js';
 import { excelDeStock } from './excel.js';
+import { aplicarOperacion, buscarRuta } from './public/rutas.js';
 
 const RAIZ = import.meta.dirname;
 const ARCHIVOS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/rodeo.js': ['rodeo.js', 'text/javascript; charset=utf-8'],
+  '/rutas.js': ['rutas.js', 'text/javascript; charset=utf-8'],
+  '/sincronia.js': ['sincronia.js', 'text/javascript; charset=utf-8'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/sqlite/sql-wasm-browser.js': ['sqlite/sql-wasm-browser.js', 'text/javascript; charset=utf-8'],
+  '/sqlite/sql-wasm-browser.wasm': ['sqlite/sql-wasm-browser.wasm', 'application/wasm'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/icono-180.png': ['icono-180.png', 'image/png'],
+  '/icono-512.png': ['icono-512.png', 'image/png'],
   '/calculo.js': ['calculo.js', 'text/javascript; charset=utf-8'],
   '/calculadora.js': ['calculadora.js', 'text/javascript; charset=utf-8'],
   '/estilo.css': ['estilo.css', 'text/css; charset=utf-8'],
@@ -32,36 +43,10 @@ async function leerJson(req) {
 }
 
 const COOKIE = 'rodeo_sesion';
-export const DURACION_SESION = 12 * 60 * 60 * 1000;
+const DURACION_SESION = 12 * 60 * 60 * 1000;
+// En internet dura más: en el campo se pueden pasar días sin señal, y lo cargado se sube con la misma sesión.
+export const DURACION_EN_INTERNET = 30 * 24 * 60 * 60 * 1000;
 const resumen = (v) => createHash('sha256').update(String(v ?? '')).digest();
-
-// Cada acción recibe (rodeo, id, dato) y no espera nada: en la nube se puede repetir entera si otro dispositivo guardó primero.
-const CON_DATOS = true;
-const RUTAS = [
-  ['GET', /^\/api\/listas$/, (rodeo) => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones(), metas: rodeo.metas(), productos: rodeo.productos() })],
-  ['POST', /^\/api\/sanidad$/, (rodeo, _, dato) => rodeo.registrarSanidad(dato), CON_DATOS],
-  ['DELETE', /^\/api\/sanidad\/(\d+)$/, (rodeo, id) => rodeo.quitarSanidad(id)],
-  ['PUT', /^\/api\/calculadora$/, (rodeo, _, dato) => rodeo.ajustar(dato), CON_DATOS],
-  ['PUT', /^\/api\/metas$/, (rodeo, _, dato) => rodeo.fijarMeta(dato), CON_DATOS],
-  ['POST', /^\/api\/eventos$/, (rodeo, _, dato) => rodeo.registrarEvento(dato), CON_DATOS],
-  ['DELETE', /^\/api\/eventos\/(\d+)$/, (rodeo, id) => rodeo.quitarEvento(id)],
-  ['POST', /^\/api\/pases$/, (rodeo, _, dato) => rodeo.pasar(dato), CON_DATOS],
-  ['POST', /^\/api\/animales\/(\d+)\/pesajes$/, (rodeo, id, dato) => rodeo.pesar(id, dato), CON_DATOS],
-  ['DELETE', /^\/api\/pesajes\/(\d+)$/, (rodeo, id) => rodeo.quitarPesaje(id)],
-  ['POST', /^\/api\/potreros$/, (rodeo, _, dato) => rodeo.agregarPotrero(dato), CON_DATOS],
-  ['DELETE', /^\/api\/potreros$/, (rodeo, _, dato) => rodeo.quitarPotrero(dato), CON_DATOS],
-  ['GET', /^\/api\/animales$/, (rodeo) => rodeo.listar()],
-  ['POST', /^\/api\/animales$/, (rodeo, _, dato) => rodeo.crear(dato), CON_DATOS],
-  ['GET', /^\/api\/animales\/(\d+)$/, (rodeo, id) => rodeo.ficha(id)],
-  ['PUT', /^\/api\/animales\/(\d+)$/, (rodeo, id, dato) => rodeo.editar(id, dato), CON_DATOS],
-  ['DELETE', /^\/api\/animales\/(\d+)$/, (rodeo, id) => rodeo.eliminar(id)],
-  ['GET', /^\/api\/bajas$/, (rodeo) => rodeo.listar({ deBaja: true })],
-  ['POST', /^\/api\/animales\/(\d+)\/baja$/, (rodeo, id, dato) => rodeo.darDeBaja(id, dato), CON_DATOS],
-  ['DELETE', /^\/api\/animales\/(\d+)\/baja$/, (rodeo, id) => rodeo.deshacerBaja(id)],
-  ['POST', /^\/api\/animales\/(\d+)\/problemas$/, (rodeo, id, dato) => rodeo.registrarProblema(id, dato), CON_DATOS],
-  ['PUT', /^\/api\/problemas\/(\d+)\/resolver$/, (rodeo, id) => rodeo.resolverProblema(id)],
-  ['DELETE', /^\/api\/problemas\/(\d+)$/, (rodeo, id) => rodeo.quitarProblema(id)],
-];
 
 // En memoria: al reiniciar el sistema hay que volver a entrar.
 function sesionesEnMemoria() {
@@ -90,7 +75,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
     await sesiones.cerrar(leerToken(req));
     const token = randomBytes(32).toString('hex');
     await sesiones.abrir(token, empresa);
-    ponerCookie(res, token);
+    ponerCookie(res, token, internet ? `; Max-Age=${DURACION_EN_INTERNET / 1000}` : '');
     return { empresa };
   };
 
@@ -166,11 +151,39 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
           propios: await cuentas.usarRodeo(empresa.id, (rodeo) => rodeo.ajustes()),
         });
       }
-      for (const [metodo, patron, accion, conDatos] of RUTAS) {
-        const m = req.method === metodo && camino.match(patron);
-        if (!m) continue;
-        const dato = conDatos ? await leerJson(req) : null;
-        return responder(200, await cuentas.usarRodeo(empresa.id, (rodeo) => accion(rodeo, m[1], dato)));
+      // Todo lo de la empresa, para que el dispositivo pueda trabajar sin señal.
+      if (req.method === 'GET' && camino === '/api/base') {
+        const tablas = await cuentas.usarRodeo(empresa.id, (rodeo) => rodeo.tablas());
+        const texto = JSON.stringify({ tablas: Object.entries(tablas).map(([t, { columnas, filas }]) => [t, columnas, filas.map((f) => columnas.map((c) => f[c]))]),
+          precios: await precios?.estado() ?? {} });
+        const version = resumen(texto).toString('hex').slice(0, 20);
+        if (new URLSearchParams(consulta).get('version') === version) return responder(200, { version, igual: true });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip' });
+        return res.end(gzipSync(`{"version":"${version}",${texto.slice(1)}`));
+      }
+      // Lo cargado sin señal. Cada carga se acepta o se rechaza por separado.
+      if (req.method === 'POST' && camino === '/api/operaciones') {
+        const { operaciones } = await leerJson(req);
+        if (!Array.isArray(operaciones) || operaciones.length > 100) throw new ErrorDeDatos('Las cargas no son válidas.');
+        return responder(200, {
+          resultados: await cuentas.usarRodeo(empresa.id, (rodeo) => operaciones.map((o) => {
+            try {
+              aplicarOperacion(rodeo, o ?? {});
+              return { ok: true };
+            } catch (e) {
+              if (!(e instanceof ErrorDeDatos)) console.error(e);
+              return { ok: false, error: e instanceof ErrorDeDatos ? e.message : 'El sistema no pudo procesar esta carga.' };
+            }
+          })),
+        });
+      }
+      const ruta = buscarRuta(req.method, camino);
+      if (ruta) {
+        const dato = ruta.conDatos ? await leerJson(req) : null;
+        const id = Number(req.headers['x-operacion']);
+        return responder(200, await cuentas.usarRodeo(empresa.id, (rodeo) => (id && req.method !== 'GET'
+          ? aplicarOperacion(rodeo, { id, dia: req.headers['x-dia'], metodo: req.method, camino: camino.slice(5), dato })
+          : ruta.hacer(rodeo, dato))));
       }
       throw new ErrorDeDatos('No encontrado.', 404);
     } catch (e) {

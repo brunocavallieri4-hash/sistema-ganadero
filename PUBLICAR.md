@@ -51,7 +51,7 @@ Desde ese momento hay que usar solo la dirección de internet: las dos versiones
 - **Flete:** no se actualiza solo en la nube. Se carga con `node administrar-nube.js flete`.
 - **Olvido de contraseña:** `node administrar-nube.js clave`. Cierra las sesiones abiertas de esa empresa.
 - **Actualizaciones:** cada cambio del sistema que llega a GitHub se publica solo. Los respaldos de datos no.
-- **Señal:** hace falta conexión para usarlo.
+- **Señal:** funciona sin conexión después de abrirlo una vez en cada dispositivo. Ver "Sin señal" en `LEEME.md`. La sesión dura 30 días.
 
 # En un servicio con disco propio
 
@@ -79,5 +79,5 @@ El puerto lo define la plataforma con `PORT`. Si falta el código o la carpeta, 
 - **Respaldo:** el respaldo automático en GitHub funciona solo en la versión local. En internet hay que activar las copias del disco en la plataforma, o agregar otro respaldo, antes de cargar datos reales. Las copias diarias internas están en el mismo disco.
 - **Pasar los datos locales:** copiar el contenido de `datos` al volumen `/datos`, con el sistema detenido. Después, dejar de usar la versión local: no se sincronizan.
 - **Olvido de contraseña:** en la consola del servicio, `node clave.js`.
-- **Señal:** hace falta conexión para usarlo.
+- **Señal:** funciona sin conexión después de abrirlo una vez. Ver "Sin señal" en `LEEME.md`.
 - Las sesiones duran 12 horas y se cierran al actualizar el sistema.

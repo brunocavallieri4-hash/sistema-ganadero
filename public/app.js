@@ -1,4 +1,5 @@
 import { verCalculadora, verPrecios } from './calculadora.js';
+import { abrir, api, cargasDelDispositivo, descartar, escuchar, reintentar, salir, sincronizar, situacion } from './sincronia.js';
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
 export const vista = $('#vista');
@@ -14,29 +15,7 @@ let filtros = {};
 let etapaActual = ''; // sistema en el que se está trabajando; vacío es todo el rodeo
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
 
-export async function api(camino, metodo = 'GET', dato) {
-  let r;
-  try {
-    r = await fetch(`/api/${camino}`, {
-      method: metodo,
-      headers: {
-        ...(dato && { 'Content-Type': 'application/json' }),
-        ...(empresa && { 'X-Empresa': empresa.id }),
-      },
-      body: dato && JSON.stringify(dato),
-    });
-  } catch {
-    throw new Error('El sistema no responde. Revisá que la ventana "Sistema ganadero" siga abierta.');
-  }
-  const respuesta = await r.json();
-  if (r.status === 401) {
-    // Se cerró la sesión, se reinició el sistema o se cambió de empresa en otra pestaña.
-    location.reload();
-    return new Promise(() => {});
-  }
-  if (!r.ok) throw new Error(respuesta.error);
-  return respuesta;
-}
+export { api };
 
 let relojAviso;
 export function avisar(mensaje) {
@@ -933,7 +912,12 @@ async function verFormulario(id, caravana = '') {
     Object.assign(dato, separarUbicacion(u));
     if (dato.tipo !== 'Ternero') delete dato.sexo;
     for (const [caja, campo] of datosDeCria) if ($(caja).hidden) delete dato[campo];
-    const guardado = await api(a ? `animales/${a.id}` : 'animales', a ? 'PUT' : 'POST', dato);
+    // Al editar se manda solo lo que cambió: así no se pisa lo que otro dispositivo haya cambiado mientras tanto.
+    const cambios = a && Object.fromEntries(Object.entries(dato).filter(([c, valor]) =>
+      valor !== String((['madre', 'padre'].includes(c) ? nombrar(a[c]) : a[c]) ?? '')));
+    if (cambios && ('campo' in cambios || 'potrero' in cambios)) Object.assign(cambios, { campo: dato.campo, potrero: dato.potrero });
+    const guardado = a && !Object.keys(cambios).length ? a
+      : await api(a ? `animales/${a.id}` : 'animales', a ? 'PUT' : 'POST', cambios ?? dato);
     avisar(a ? 'Cambios guardados' : `Caravana ${guardado.caravana} cargada`);
     if (boton?.value === 'otro') {
       const { tipo: t, color_caravana, color, raza, campo, potrero, origen, fecha_compra, etapa } = guardado;
@@ -1016,6 +1000,11 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
       ${hayEmpresas ? `<button class="enlace" id="cambiar">${crear ? 'Ya tengo cuenta' : 'Crear cuenta para otra empresa'}</button>`
         : '<p class="tenue">Cada empresa tiene su propio rodeo y ve solamente sus animales.</p>'}
     </div>`;
+  cargasDelDispositivo().then((lista) => {
+    if (!lista.length) return;
+    $('.ingreso form').insertAdjacentHTML('beforebegin', `<p class="problema">${lista.map(({ nombre, cuantas }) =>
+      `${cargasTexto(cuantas)} de ${esc(nombre)} en este dispositivo`).join('. ')}. Entrá con esa empresa para subirlas.</p>`);
+  });
   if (hayEmpresas) $('#cambiar').onclick = () => verIngreso(!crear, true, pideCodigo);
   alEnviar($('form', vista), async (f) => {
     if (crear && f.get('clave') !== $('#repetida').value) throw new Error('Las contraseñas no coinciden.');
@@ -1029,22 +1018,75 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
 
 $('#salir').onclick = async () => {
   try {
-    await api('sesion', 'DELETE');
+    await salir();
     location.hash = '#/';
     location.reload();
   } catch (e) { avisar(e.message); }
 };
 
+/* ---------- Sin señal ---------- */
+
+const hora = (ms) => new Date(ms).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+const cargasTexto = (n) => `${num(n)} ${n === 1 ? 'carga' : 'cargas'}`;
+
+function verConexion() {
+  const { conSenal, vencida, subiendo, cuando, pendientes, rechazadas } = situacion();
+  const franja = $('#conexion');
+  const n = pendientes.length;
+  const porSubir = n ? ` <a href="#/pendientes">${cargasTexto(n)} por subir</a>.` : '';
+  let texto = '';
+  if (vencida) texto = `${n ? `Para subir ${cargasTexto(n)}, entrá` : 'Entrá'} de nuevo con tu contraseña. <button class="enlace" id="reingresar">Entrar</button>`;
+  else if (subiendo && n) texto = `Subiendo ${cargasTexto(n)}…`;
+  else if (!conSenal) texto = `Sin señal.${cuando ? ` Trabajás con los datos del ${hora(cuando)}.` : ''}${porSubir}`;
+  else if (n) texto = `Guardado en este dispositivo.${porSubir}`;
+  if (rechazadas.length) texto += ` <a class="problema" href="#/pendientes">${cargasTexto(rechazadas.length)} sin aceptar: revisá</a>`;
+  if (franja.innerHTML !== texto) franja.innerHTML = texto;
+  franja.hidden = !texto;
+  if ($('#reingresar')) $('#reingresar').onclick = () => location.reload();
+  if (location.hash === '#/pendientes') verPendientes();
+}
+
+function verPendientes() {
+  const { conSenal, pendientes, rechazadas } = situacion();
+  const item = (c, botones) => `<li><div>${esc(c.texto ?? 'Carga')}<br><span class="tenue">Cargado el ${hora(c.id / 1000)}</span>${
+    c.error ? `<br><span class="problema">${esc(c.error)}</span>` : ''}</div>${botones}</li>`;
+  vista.innerHTML = `<h1>Cargas por subir</h1>
+    ${!pendientes.length && !rechazadas.length ? '<div class="vacio"><p>Está todo subido.</p><a class="boton" href="#/">Ir al inicio</a></div>' : ''}
+    ${rechazadas.length ? `<section class="seccion"><h2>El sistema no las aceptó</h2>
+      <p>Suele pasar cuando otro dispositivo cambió antes ese animal. Corregí lo que haga falta y reintentá, o descartala y cargala de nuevo.</p>
+      <ul class="lista">${rechazadas.map((c) => item(c, `<div class="acciones"><button data-reintentar="${c.id}">Reintentar</button><button class="enlace" data-descartar="${c.id}">Descartar</button></div>`)).join('')}</ul></section>` : ''}
+    ${pendientes.length ? `<section class="seccion"><h2>Esperando señal</h2>
+      <p>Están guardadas en este dispositivo y se suben solas. No borres los datos del navegador hasta que suban.</p>
+      <div class="acciones"><button id="subir-ya">${conSenal ? 'Subir ahora' : 'Probar ahora'}</button></div>
+      <ul class="lista">${pendientes.map((c) => item(c, '')).join('')}</ul></section>` : ''}`;
+  if ($('#subir-ya')) $('#subir-ya').onclick = async (ev) => {
+    ev.target.disabled = true;
+    await sincronizar();
+    if (!situacion().conSenal) avisar('Todavía no hay señal');
+  };
+  vista.querySelectorAll('[data-reintentar]').forEach((b) => { b.onclick = () => { b.disabled = true; reintentar([Number(b.dataset.reintentar)]); }; });
+  vista.querySelectorAll('[data-descartar]').forEach((b) => {
+    b.onclick = () => { if (confirm('¿Descartar esta carga? Se pierde y no se puede recuperar.')) descartar(Number(b.dataset.descartar)); };
+  });
+}
+
+document.addEventListener('click', (ev) => {
+  if (situacion().conSenal || !ev.target.closest('a[download]')) return;
+  ev.preventDefault();
+  avisar('Para descargar el Excel hace falta señal');
+});
+
 /* ---------- Navegación ---------- */
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar' }[ruta] ?? 'Inicio';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir' }[ruta] ?? 'Inicio';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'inicio')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
   });
   try {
+    if (ruta === 'pendientes') return verPendientes();
     listas = await api('listas');
     window.scrollTo(0, 0);
     if (ruta === 'animal') await verFicha(parametro);
@@ -1088,6 +1130,7 @@ $('[data-nav="inicio"]').addEventListener('click', () => {
 });
 async function verRespaldo() {
   const pie = $('#respaldo');
+  if (!situacion().conSenal) return;
   try {
     const r = await api('respaldo');
     pie.className = r?.error ? 'problema' : '';
@@ -1100,9 +1143,9 @@ async function verRespaldo() {
 async function iniciar() {
   let sesion;
   try {
-    sesion = await api('sesion');
+    sesion = await abrir();
   } catch (e) {
-    vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p></div>`;
+    vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p><button onclick="location.reload()">Probar de nuevo</button></div>`;
     return;
   }
   if (!sesion.empresa) return verIngreso(!sesion.hayEmpresas, sesion.hayEmpresas, sesion.pideCodigo);
@@ -1111,8 +1154,19 @@ async function iniciar() {
   $('#empresa').title = empresa.nombre;
   $('.barra').hidden = false;
   window.addEventListener('hashchange', navegar);
+  let faltaban = 0;
+  escuchar(() => {
+    verConexion();
+    const { pendientes, conSenal } = situacion();
+    if (conSenal && faltaban && !pendientes.length) avisar('Todo subido');
+    faltaban = pendientes.length;
+  });
+  verConexion();
   setTimeout(verRespaldo, 4000);
   setInterval(verRespaldo, 60 * 1000);
   navegar();
 }
 iniciar();
+
+// Deja las pantallas guardadas en el dispositivo, para abrir sin señal.
+navigator.serviceWorker?.register('/sw.js').catch((e) => console.error('No se pudo preparar para trabajar sin señal:', e));
