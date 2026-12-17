@@ -1,6 +1,6 @@
 // Guarda las pantallas en el dispositivo, para que el sistema abra sin señal. Los datos los maneja sincronia.js.
 const ARCHIVOS = ['/', '/app.js', '/sincronia.js', '/rodeo.js', '/rutas.js', '/calculo.js', '/calculadora.js', '/estilo.css',
-  '/sqlite/sql-wasm-browser.js', '/sqlite/sql-wasm-browser.wasm', '/manifest.webmanifest', '/icono-180.png', '/icono-512.png'];
+  '/sqlite/sql-wasm-browser.js', '/sqlite/sql-wasm-browser.wasm', '/manifest.webmanifest', '/icono-180.png', '/icono-192.png', '/icono-512.png'];
 const PREFIJO = 'rodeo-';
 
 // '/' se guarda al final: si está, esa versión quedó completa.

@@ -99,6 +99,9 @@ main:focus { outline: none; }
 main { max-width: 1192px; margin: 0 auto; padding: 32px 16px 80px; display: grid; gap: 30px; }
 main > * { min-width: 0; }
 
+#instalar { max-width: 1160px; margin: 0 auto 20px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; background: var(--pasto); border-radius: var(--radio-grande); }
+#instalar p { flex: 1 1 260px; }
+@media (max-width: 1192px) { #instalar { margin-inline: 16px; } }
 #respaldo { max-width: 1192px; margin: 0 auto; padding: 0 16px 28px; font-size: .88rem; color: var(--tenue); }
 #respaldo:not(:empty)::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3f9a5f; margin-right: 8px; vertical-align: 1px; }
 #respaldo.problema { color: var(--alerta); }
@@ -364,7 +367,7 @@ dialog::backdrop { background: rgb(23 40 29 / .55); backdrop-filter: blur(2px); 
 }
 @media print {
   .solo-impresion { display: block; }
-  .solapas, .seleccion, .marca, .indicadores form, .barra, .filtros, .acciones, #aviso, #respaldo, #conexion { display: none !important; }
+  .solapas, .seleccion, .marca, .indicadores form, .barra, .filtros, .acciones, #aviso, #respaldo, #conexion, #instalar { display: none !important; }
   body { background: #fff; }
   .tabla, dl, .lista, .sistema { overflow: visible; box-shadow: none; }
   thead th { background: none; }

@@ -1278,5 +1278,31 @@ async function iniciar() {
 }
 iniciar();
 
+// Instalar como aplicación. Android y la computadora ofrecen una ventana propia; en iPhone solo se puede explicar cómo.
+let ventanaDeInstalar = null;
+function ofrecerInstalar() {
+  const caja = $('#instalar');
+  const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(navigator.userAgent);
+  caja.hidden = Boolean(instalada || localStorage.getItem('sin-instalar') || !(ventanaDeInstalar || apple || android));
+  if (caja.hidden) return;
+  const pasos = ventanaDeInstalar ? 'Queda con su ícono y se abre aunque no haya señal.'
+    : apple ? 'En Safari, tocá Compartir y elegí «Agregar a inicio». Después abrí Rodeo desde el ícono nuevo y entrá ahí una vez, con señal.'
+      : 'En Chrome, abrí el menú ⋮ y elegí «Instalar» o «Agregar a la pantalla principal».';
+  caja.innerHTML = `<p><strong>Instalá Rodeo en este dispositivo.</strong> ${pasos}</p>
+    ${ventanaDeInstalar ? '<button class="principal" id="instalar-si">Instalar</button>' : ''}<button id="instalar-no">Ahora no</button>`;
+  $('#instalar-si')?.addEventListener('click', async () => {
+    const ventana = ventanaDeInstalar;
+    ventanaDeInstalar = null; // cada ventana sirve una sola vez
+    caja.hidden = true;
+    await ventana.prompt();
+  });
+  $('#instalar-no').addEventListener('click', () => { localStorage.setItem('sin-instalar', '1'); caja.hidden = true; });
+}
+window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); ventanaDeInstalar = ev; ofrecerInstalar(); });
+window.addEventListener('appinstalled', () => { ventanaDeInstalar = null; $('#instalar').hidden = true; });
+ofrecerInstalar();
+
 // Deja las pantallas guardadas en el dispositivo, para abrir sin señal.
 navigator.serviceWorker?.register('/sw.js').catch((e) => console.error('No se pudo preparar para trabajar sin señal:', e));

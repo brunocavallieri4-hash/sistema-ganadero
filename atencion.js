@@ -19,6 +19,7 @@ const ARCHIVOS = {
   '/sqlite/sql-wasm-browser.wasm': ['sqlite/sql-wasm-browser.wasm', 'application/wasm'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/icono-180.png': ['icono-180.png', 'image/png'],
+  '/icono-192.png': ['icono-192.png', 'image/png'],
   '/icono-512.png': ['icono-512.png', 'image/png'],
   '/calculo.js': ['calculo.js', 'text/javascript; charset=utf-8'],
   '/calculadora.js': ['calculadora.js', 'text/javascript; charset=utf-8'],

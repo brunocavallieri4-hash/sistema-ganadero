@@ -12,7 +12,9 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 ## Sin señal
 
 - **Preparar cada dispositivo:** abrilo una vez con señal, entrá con la empresa y esperá unos segundos. Desde ahí se abre y se usa sin señal.
-- **En el celular, agregalo a la pantalla de inicio** (menú del navegador, "Agregar a pantalla de inicio"). En iPhone es importante: si no, Safari puede borrar los datos después de unos días sin usarlo.
+- **En el celular, instalalo.** Queda con su ícono y se abre a pantalla completa. No hace falta APK ni tienda.
+  - **Android:** abrí la página en Chrome y tocá **Instalar** en el cartel de abajo.
+  - **iPhone o iPad:** abrila en Safari, tocá **Compartir** y **Agregar a inicio**. Después abrí Rodeo desde el ícono y entrá ahí una vez, con señal: no comparte los datos con Safari. Si no se instala, Safari puede borrar los datos después de unos días sin usarlo.
 - **Qué funciona:** buscar, cargar, editar, mover, pesar, tacto, sanidad, bajas, campos y la calculadora, con las mismas reglas de siempre. Para entrar, crear empresas y bajar el Excel hace falta señal.
 - **Subida:** lo cargado queda en el dispositivo y se sube solo cuando vuelve la señal, con el sistema abierto. Si lo cerraste, se sube al volver a abrirlo. Una franja amarilla muestra cuántas cargas faltan.
 - **Si dos dispositivos cambian lo mismo:** al editar un animal se mandan solo los datos modificados. Si los dos cambiaron el mismo dato, queda el último que sube.
