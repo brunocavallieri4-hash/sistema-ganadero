@@ -1,18 +1,22 @@
-// Sube a GitHub una copia de los datos cada vez que cambian.
+// Versión local: guarda los datos en .md en el repositorio privado de datos, cada vez que cambian.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { exigirPrivado, REPOSITORIO_DATOS } from './github.js';
+import { escribirMarkdown } from './markdown.js';
 
 const ejecutar = promisify(execFile);
-const COPIA = 'respaldo';
 
-export function crearRespaldoGit(raiz, cuentas) {
+export function crearRespaldoGit(raiz, cuentas, {
+  remoto = `https://github.com/${REPOSITORIO_DATOS}.git`, comprobar = () => exigirPrivado(REPOSITORIO_DATOS),
+} = {}) {
   const estado = { ultimo: null, error: null };
+  const carpeta = join(raiz, 'datos-md');
   let enCurso = null;
 
-  const git = async (...args) => (await ejecutar('git', args, {
-    cwd: raiz,
+  const git = async (cwd, ...args) => (await ejecutar('git', ['-c', 'core.longpaths=true', '-c', 'core.autocrlf=false', ...args], {
+    cwd,
     timeout: 60_000,
     windowsHide: true,
     // Sin ventanas de inicio de sesión: si falta permiso, tiene que fallar y avisar.
@@ -21,21 +25,22 @@ export function crearRespaldoGit(raiz, cuentas) {
 
   async function subir() {
     try {
-      if (!existsSync(join(raiz, '.git'))) throw new Error('esta carpeta no está conectada a GitHub');
-      cuentas.copiarEn(join(raiz, COPIA));
-      if (await git('status', '--porcelain', '--', COPIA)) {
-        await git('add', '--', COPIA);
-        await git('commit', '-m', 'Respaldo de datos', '--', COPIA);
+      if (!existsSync(join(carpeta, '.git'))) await git(raiz, 'clone', remoto, carpeta);
+      for (const [camino, texto] of Object.entries(await escribirMarkdown(cuentas))) {
+        const archivo = join(carpeta, camino);
+        if (existsSync(archivo) && readFileSync(archivo, 'utf8') === texto) continue;
+        mkdirSync(dirname(archivo), { recursive: true });
+        writeFileSync(archivo, texto);
       }
-      // Se sube siempre: así también salen los respaldos que quedaron pendientes sin internet.
-      try {
-        await git('push', 'origin', 'HEAD');
-      } catch {
-        // GitHub tiene cambios nuevos (por ejemplo, una actualización del sistema): se traen y se reintenta.
-        await git('pull', '--rebase', '--autostash', 'origin', await git('rev-parse', '--abbrev-ref', 'HEAD'))
-          .catch(async (e) => { await git('rebase', '--abort').catch(() => {}); throw e; });
-        await git('push', 'origin', 'HEAD');
-        estado.actualizado = true;
+      if (await git(carpeta, 'status', '--porcelain')) {
+        const quien = async (dato) => git(raiz, 'config', `user.${dato}`).catch(() => `sistema${dato === 'email' ? '@localhost' : ''}`);
+        await git(carpeta, 'add', '--all');
+        await git(carpeta, '-c', `user.name=${await quien('name')}`, '-c', `user.email=${await quien('email')}`, 'commit', '-m', 'Datos actualizados');
+      }
+      // Compara con lo último subido: así también salen los que quedaron pendientes sin internet.
+      if (await git(carpeta, 'rev-list', '--count', '@{upstream}..HEAD') !== '0') {
+        await comprobar();
+        await git(carpeta, 'push', 'origin', 'HEAD');
       }
       estado.ultimo = new Date().toISOString();
       estado.error = null;

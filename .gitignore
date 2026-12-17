@@ -1,4 +1,6 @@
-# La base en uso no se sube: se sube la copia de respaldo/ganado.db
+# Los datos no van en este repositorio: se guardan en .md en el repositorio privado de datos.
+datos-md/
+datos-restaurados-*/
 datos/
 datos-prueba/
 node_modules/

@@ -69,13 +69,15 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 - Cada día de uso se guarda una copia en la carpeta `respaldos` de cada empresa (quedan las últimas 30). Están en la misma computadora.
 - Para volver a una copia: cerrá el sistema y reemplazá el `ganado.db` de esa empresa por el respaldo, con ese mismo nombre.
 
-## Respaldo en GitHub
+## Datos en GitHub
 
-- Con el sistema abierto, cada 5 minutos se sube una copia si hubo cambios, y también al iniciarlo. Al pie de la pantalla figura el último respaldo, o un aviso en rojo si falló.
-- Si no hay internet, el sistema funciona igual y la copia se sube cuando vuelve la conexión.
-- Si cerrás el sistema justo después de cargar algo, eso se sube la próxima vez que lo abras.
-- El repositorio tiene que seguir siendo **privado**: contiene los datos de todas las empresas y sus contraseñas cifradas.
-- Para recuperar todo en otra computadora: descargá el repositorio y copiá la carpeta `respaldo` con el nombre `datos`. Las versiones anteriores están en el historial de GitHub.
+- El código está en `sistema-ganadero` y los datos en otro repositorio, **privado**: [sistema-ganadero-datos](https://github.com/brunocavallieri4-hash/sistema-ganadero-datos). Ahí hay una carpeta por empresa, con un resumen y un archivo `.md` por tipo de dato.
+- Con el sistema abierto, cada 5 minutos se sube lo que cambió, y también al iniciarlo. Al pie de la pantalla figura el último respaldo, o un aviso en rojo si falló.
+- Si el repositorio de datos pasa a ser público, el sistema deja de subir y avisa.
+- Los `.md` son una copia para leer y para recuperar: editarlos a mano no cambia el sistema. No incluyen las contraseñas.
+- **Recuperar todo:** descargar ese repositorio y ejecutar `node restaurar.js carpeta-descargada`. Pide una contraseña nueva por empresa y deja todo en una carpeta aparte.
+- Si no hay internet, el sistema local funciona igual y la copia se sube cuando vuelve la conexión.
+- La carpeta `respaldo` es del sistema anterior y ya no se actualiza.
 
 ## Reglas
 

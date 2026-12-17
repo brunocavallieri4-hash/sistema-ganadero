@@ -52,6 +52,8 @@ const RESPALDOS_A_GUARDAR = 30;
 const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
   'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id', 'etapa'];
 
+const TABLAS = ['animales', 'problemas', 'potreros', 'pesajes', 'pases', 'eventos', 'sanidad', 'ajustes', 'metas'];
+
 // El número se puede repetir con otro color: los dos juntos identifican al animal.
 const TABLA_ANIMALES = `(
   id INTEGER PRIMARY KEY,
@@ -789,6 +791,26 @@ export function abrirRodeo(carpeta) {
     },
 
     copiarEn: (archivo) => copiarBase(db, archivo),
+
+    // Todo el contenido, tabla por tabla. Sin orden fijo, dos copias iguales parecerían distintas.
+    tablas: () => Object.fromEntries(TABLAS.map((t) => {
+      const columnas = db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all().map((c) => c.name);
+      return [t, { columnas, filas: db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all() }];
+    })),
+
+    // Reemplaza todo el contenido por el de `tablas`: { animales: [{ id, caravana... }], ... }.
+    cargarTablas: (tablas) => junto(() => {
+      db.exec('PRAGMA defer_foreign_keys = ON'); // un ternero puede estar antes que su madre
+      for (const t of TABLAS) {
+        if (!tablas[t]) throw new Error(`Falta la tabla ${t}.`);
+        db.exec(`DELETE FROM ${t}`);
+        const columnas = db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all().map((c) => c.name);
+        for (const fila of tablas[t]) {
+          const usadas = columnas.filter((c) => c in fila);
+          db.prepare(`INSERT INTO ${t} (${usadas.join(', ')}) VALUES (${usadas.map(() => '?').join(', ')})`).run(...usadas.map((c) => fila[c]));
+        }
+      }
+    }),
 
     // Cuántas filas se escribieron desde que se abrió la base.
     cambios: () => db.prepare('SELECT total_changes() AS n').get().n,

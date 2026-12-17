@@ -126,6 +126,7 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
   const cuentas = {
     usarRodeo: (id, accion) => usar(nombreDe(id), accion),
     hayEmpresas: () => usar(CUENTAS, (c) => c.hayEmpresas()),
+    empresas: () => usar(CUENTAS, (c) => c.empresas()),
 
     // La cuenta y su rodeo se guardan juntos: no puede quedar una sin el otro.
     crear: (dato) => usar(CUENTAS, (c) => c.crear(dato), ({ id }, { base, carpeta: suya }) => {

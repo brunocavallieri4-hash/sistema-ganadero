@@ -25,6 +25,15 @@ Vercel no conserva los archivos que escribe el programa. Por eso los datos van a
 
 Con un dominio propio, agregar también la variable `DOMINIO` (sin `https://`) y volver a publicar. El sistema atiende en una sola dirección; las de prueba que arma Vercel se rechazan a propósito.
 
+## Guardar los datos en el repositorio privado
+
+Una vez por día, la versión publicada copia los datos en `.md` a `sistema-ganadero-datos`. Necesita un permiso que crea el dueño de la cuenta:
+
+1. En GitHub: **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. En **Repository access**, elegir **Only select repositories** y marcar solo `sistema-ganadero-datos`.
+3. En **Permissions → Repository permissions**, poner **Contents** en **Read and write**.
+4. Cargarlo en Vercel como `GITHUB_DATOS_TOKEN` y volver a publicar. Al vencer, hay que renovarlo.
+
 ## Pasar los datos de esta computadora
 
 **Antes de crear ninguna empresa en la dirección nueva**, porque nunca se pisan datos que ya estén en la nube:
@@ -37,7 +46,7 @@ Desde ese momento hay que usar solo la dirección de internet: las dos versiones
 
 ## Para tener en cuenta
 
-- **Copias:** todos los días se guarda una copia de cada empresa (quedan 30), en la misma base. Para tener una afuera: `node administrar-nube.js bajar`. El respaldo automático en GitHub es solo de la versión local.
+- **Copias:** todos los días se guarda una copia de cada empresa (quedan 30), en la misma base. Para tener una afuera: `node administrar-nube.js bajar`. La copia en `.md` del repositorio de datos también queda afuera.
 - **Precios:** se actualizan a partir de las 8, con un segundo intento a partir de las 14. En el plan gratis pueden salir hasta una hora después. Si una fuente rechaza a los servidores de Vercel, queda el último precio y se avisa en la lista.
 - **Flete:** no se actualiza solo en la nube. Se carga con `node administrar-nube.js flete`.
 - **Olvido de contraseña:** `node administrar-nube.js clave`. Cierra las sesiones abiertas de esa empresa.

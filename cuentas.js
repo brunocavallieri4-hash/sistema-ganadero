@@ -46,6 +46,7 @@ export function abrirCuentas(carpeta) {
     usarRodeo: (id, accion) => accion(rodeoDe(id)),
     cambios: () => db.prepare('SELECT total_changes() AS n').get().n,
     hayEmpresas: () => ids().length > 0,
+    empresas: () => db.prepare('SELECT id, nombre FROM empresas ORDER BY id').all(),
 
     async crear({ nombre, clave }) {
       const n = limpiar(nombre);

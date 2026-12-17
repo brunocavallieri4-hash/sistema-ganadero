@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirCuentas } from '../cuentas.js';
+import { escribirMarkdown } from '../markdown.js';
 
 // La versión local no necesita paquetes: sin "npm install", estas pruebas se saltean.
 const paquetes = await Promise.all([import('@electric-sql/pglite'), import('@electric-sql/pglite-socket'), import('../conexion.js'), import('../nube.js')])
@@ -112,6 +113,12 @@ test('los precios se guardan por fuente y la tarea diaria deja una sola copia po
   await a.mantener();
   await a.mantener();
   assert.equal((await base.query('SELECT count(*)::int n FROM copias')).rows[0].n, 3);
+});
+
+test('los datos de la nube también salen en .md', opciones, async () => {
+  const archivos = await escribirMarkdown(copia().cuentas);
+  assert.match(archivos['README.md'], /Estancia Ñandú[^]*Los Robles/);
+  assert.match(archivos['empresas/1/animales.md'], /\| 888 \|/);
 });
 
 test('baja una copia completa y no pisa la nube al subir', opciones, async () => {

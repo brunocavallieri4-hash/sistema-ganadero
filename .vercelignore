@@ -9,6 +9,7 @@ tests
 Dockerfile
 servidor.js
 respaldo.js
+restaurar.js
 clave.js
 actualizar-precios.js
 administrar-nube.js
