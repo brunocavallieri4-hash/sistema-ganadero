@@ -77,7 +77,6 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 - Los `.md` son una copia para leer y para recuperar: editarlos a mano no cambia el sistema. No incluyen las contraseñas.
 - **Recuperar todo:** descargar ese repositorio y ejecutar `node restaurar.js carpeta-descargada`. Pide una contraseña nueva por empresa y deja todo en una carpeta aparte.
 - Si no hay internet, el sistema local funciona igual y la copia se sube cuando vuelve la conexión.
-- La carpeta `respaldo` es del sistema anterior y ya no se actualiza.
 
 ## Reglas
 
