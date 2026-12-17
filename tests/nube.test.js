@@ -102,6 +102,19 @@ test('cambiar la contraseña cierra las sesiones de esa empresa', opciones, asyn
   assert.equal((await a.sesiones.leer('t1')).id, 1);
 });
 
+test('una empresa suspendida no entra en ninguna copia y conserva sus datos', opciones, async () => {
+  const a = copia(), entrar = () => copia().cuentas.entrar({ nombre: 'Los Robles', clave: 'otra-clave-nueva' });
+  await a.sesiones.abrir('t3', { id: 2, nombre: 'Los Robles' });
+  await a.cuentas.suspender(2, true);
+  await a.sesiones.cerrarEmpresa(2);
+  assert.equal(await copia().sesiones.leer('t3'), null);
+  await assert.rejects(entrar(), /suspendida/);
+  await a.cuentas.cambiarClave('Los Robles', 'otra-clave-nueva'); // se puede, y no la reactiva
+  await assert.rejects(entrar(), /suspendida/);
+  await a.cuentas.suspender(2, false);
+  assert.equal((await entrar()).id, 2);
+});
+
 test('los precios se guardan por fuente y la tarea diaria deja una sola copia por día', opciones, async () => {
   const a = copia({ traer: async () => { throw new Error('fuente caída'); } });
   await a.precios.actualizar({ reintentar: true });

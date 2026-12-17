@@ -44,6 +44,10 @@ export function abrirCuentas(carpeta) {
     usado INTEGER,
     empresa_id INTEGER
   )`);
+  // Las cuentas creadas antes no tienen esta columna.
+  if (!db.prepare('PRAGMA table_info(empresas)').all().some((c) => c.name === 'suspendida')) {
+    db.exec('ALTER TABLE empresas ADD COLUMN suspendida INTEGER');
+  }
   const rodeos = new Map();
   const intentos = new Map();
 
@@ -62,6 +66,17 @@ export function abrirCuentas(carpeta) {
     cambios: () => db.prepare('SELECT total_changes() AS n').get().n,
     hayEmpresas: () => ids().length > 0,
     empresas: () => db.prepare('SELECT id, nombre FROM empresas ORDER BY id').all(),
+
+    // La primera es la del dueño del sistema.
+    clientes: () => db.prepare('SELECT id, nombre, suspendida FROM empresas ORDER BY id').all().map((e, i) => ({ ...e, propia: i === 0 })),
+
+    // Corta el ingreso sin tocar los datos: al reactivarla, todo sigue como estaba.
+    suspender(id, si) {
+      if (!ids().includes(id)) throw new ErrorDeDatos('Esa empresa no existe.', 404);
+      if (si && id === ids()[0]) throw new ErrorDeDatos('Tu propia empresa no se puede suspender.', 409);
+      db.prepare('UPDATE empresas SET suspendida = ? WHERE id = ?').run(si ? Date.now() : null, id);
+      return { ok: true };
+    },
 
     codigos: () => db.prepare(`SELECT c.id, c.cliente, c.vence, c.usado, e.nombre AS empresa
       FROM codigos_alta c LEFT JOIN empresas e ON e.id = c.empresa_id ORDER BY c.id DESC`).all(),
@@ -136,6 +151,8 @@ export function abrirCuentas(carpeta) {
         throw new ErrorDeDatos('La empresa o la contraseña no son correctas.', 403);
       }
       intentos.delete(quien);
+      // Recién acá, con la contraseña bien puesta: un extraño no se entera de que está suspendida.
+      if (e.suspendida) throw new ErrorDeDatos('La cuenta de esta empresa está suspendida. Comunicate con quien administra el sistema. Tus datos siguen guardados.', 403);
       return { id: e.id, nombre: e.nombre };
     },
 
@@ -145,6 +162,7 @@ export function abrirCuentas(carpeta) {
       validarClave(clave);
       const sal = randomBytes(16);
       db.prepare('UPDATE empresas SET sal = ?, clave = ? WHERE id = ?').run(sal, await cifrar(clave, sal), e.id);
+      return e.id;
     },
 
     respaldar() { for (const id of ids()) rodeoDe(id).respaldar(); },

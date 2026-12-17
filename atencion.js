@@ -61,6 +61,7 @@ function sesionesEnMemoria() {
       return s && s.vence > Date.now() ? s.empresa : null;
     },
     cerrar: (token) => sesiones.delete(token),
+    cerrarEmpresa(id) { for (const [t, s] of sesiones) if (s.empresa.id === id) sesiones.delete(t); },
   };
 }
 
@@ -94,8 +95,13 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
   };
 
   const publicas = {
-    'POST /api/clientes/lista': paraAdministrar(async () => ({ codigos: await cuentas.codigos() })),
+    'POST /api/clientes/lista': paraAdministrar(async () => ({ codigos: await cuentas.codigos(), empresas: await cuentas.clientes() })),
     'POST /api/clientes': paraAdministrar((dato) => cuentas.generarCodigo(dato.cliente)),
+    'POST /api/clientes/suspender': paraAdministrar(async ({ id, si }) => {
+      const r = await cuentas.suspender(Number(id), si === true);
+      if (si === true) await sesiones.cerrarEmpresa(Number(id)); // los dispositivos que ya habían entrado quedan afuera
+      return r;
+    }),
     'POST /api/clientes/anular': paraAdministrar((dato) => cuentas.anularCodigo(dato.id)),
     'GET /api/sesion': async (req) => ({ empresa: await empresaDe(req), hayEmpresas: await cuentas.hayEmpresas(), pideCodigo: Boolean(internet) }),
     'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),

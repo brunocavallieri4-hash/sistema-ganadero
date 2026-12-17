@@ -52,6 +52,8 @@ Desde ese momento hay que usar solo la dirección de internet: las dos versiones
 
 Cada código sirve una sola vez y vence a los 7 días. Se muestra solo al generarlo: si se pierde, se anula y se genera otro. La lista muestra cuáles se usaron y qué empresa crearon. Para generar códigos, primero tiene que estar la empresa propia en la página.
 
+**Suspender un cliente:** en la misma pantalla, en **Empresas**, tocar **Suspender**. Se cierran sus sesiones y no puede volver a entrar hasta tocar **Reactivar**. Sus datos no se borran. Un dispositivo que esté sin señal puede seguir usando su copia hasta volver a conectarse; lo que cargue espera ahí y se sube si se reactiva la cuenta.
+
 Anular un código no borra una empresa ya creada. Si alguien conoce el código maestro, cambiar `CODIGO_ALTA` en Vercel y volver a publicar: las empresas siguen igual.
 
 ## Para tener en cuenta

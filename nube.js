@@ -127,6 +127,8 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
     usarRodeo: (id, accion) => usar(nombreDe(id), accion),
     hayEmpresas: () => usar(CUENTAS, (c) => c.hayEmpresas()),
     empresas: () => usar(CUENTAS, (c) => c.empresas()),
+    clientes: () => usar(CUENTAS, (c) => c.clientes()),
+    suspender: (id, si) => usar(CUENTAS, (c) => c.suspender(id, si)),
     codigos: () => usar(CUENTAS, (c) => c.codigos()),
     generarCodigo: (cliente) => usar(CUENTAS, (c) => c.generarCodigo(cliente)),
     anularCodigo: (id) => usar(CUENTAS, (c) => c.anularCodigo(id)),
@@ -152,9 +154,7 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
     },
 
     async cambiarClave(nombre, clave) {
-      await usar(CUENTAS, (c) => c.cambiarClave(nombre, clave));
-      const { id } = await usar(CUENTAS, (c) => c.entrar({ nombre, clave }));
-      await consultar('DELETE FROM sesiones WHERE empresa_id = $1', [id]);
+      await sesiones.cerrarEmpresa(await usar(CUENTAS, (c) => c.cambiarClave(nombre, clave)));
     },
   };
 
@@ -167,6 +167,7 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
       const [s] = await consultar('SELECT empresa_id AS id, nombre FROM sesiones WHERE token = $1 AND vence > now()', [resumen(token)]);
       return s ?? null;
     },
+    cerrarEmpresa: (id) => consultar('DELETE FROM sesiones WHERE empresa_id = $1', [id]),
     cerrar: async (token) => { if (token) await consultar('DELETE FROM sesiones WHERE token = $1', [resumen(token)]); },
   };
 

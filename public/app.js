@@ -1058,7 +1058,7 @@ async function verClientes(nuevo) {
     $('#maestro').focus();
     return;
   }
-  const { codigos } = await api('clientes/lista', 'POST', { maestro });
+  const { codigos, empresas } = await api('clientes/lista', 'POST', { maestro });
   const dia = (ms) => new Date(ms).toLocaleDateString('es-AR');
   const vencido = (c) => c.vence < Date.now();
   const mensaje = nuevo && `Hola. Para crear la cuenta de tu empresa en Rodeo, entrá a ${location.origin}/#/invitacion/${nuevo.codigo} y elegí una contraseña. Si te lo pide, tu código es ${nuevo.codigo}. Sirve una sola vez y vence en ${nuevo.dias} días.`;
@@ -1073,6 +1073,10 @@ async function verClientes(nuevo) {
         ${cajaError}
         <div class="acciones"><button${nuevo ? '' : ' class="principal"'}>Generar código</button></div>
       </form></section>
+    ${empresas.length ? `<section class="seccion"><h2>Empresas</h2>
+      <ul class="lista">${empresas.map((e) => `<li><div><strong>${esc(e.nombre)}</strong><br>${
+        e.suspendida ? `<span class="problema">Suspendida desde el ${dia(e.suspendida)}</span>` : `<span class="tenue">${e.propia ? 'Tu empresa' : 'Activa'}</span>`}</div>${
+        e.propia ? '' : `<button data-suspender="${e.id}">${e.suspendida ? 'Reactivar' : 'Suspender'}</button>`}</li>`).join('')}</ul></section>` : ''}
     <section class="seccion"><h2>Códigos generados</h2>
       ${codigos.length ? `<ul class="lista">${codigos.map((c) => `<li><div><strong>${esc(c.cliente)}</strong><br>${
         c.usado ? `<span>Creó la empresa ${esc(c.empresa ?? '')} el ${dia(c.usado)}</span>`
@@ -1089,6 +1093,19 @@ async function verClientes(nuevo) {
     } catch { prompt('Copiá el mensaje:', mensaje); }
   };
   alEnviar($('#generar'), async () => verClientes(await api('clientes', 'POST', { maestro, cliente: $('#cliente').value })));
+  vista.querySelectorAll('[data-suspender]').forEach((b) => {
+    b.onclick = async () => {
+      const e = empresas.find((x) => x.id === Number(b.dataset.suspender));
+      const si = !e.suspendida;
+      if (si && !confirm(`¿Suspender a ${e.nombre}? No va a poder entrar hasta que la reactives. Sus datos no se borran.`)) return;
+      b.disabled = true;
+      try {
+        await api('clientes/suspender', 'POST', { maestro, id: e.id, si });
+        avisar(si ? `${e.nombre} quedó suspendida` : `${e.nombre} ya puede entrar`);
+      } catch (x) { avisar(x.message); }
+      verClientes().catch((x) => avisar(x.message));
+    };
+  });
   vista.querySelectorAll('[data-anular]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('¿Anular este código? Quien lo tenga ya no va a poder usarlo.')) return;

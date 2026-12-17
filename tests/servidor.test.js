@@ -186,6 +186,31 @@ test('códigos de clientes: un solo uso, vencen, se anulan y los maneja solo qui
     assert.deepEqual(codigos.map((c) => [c.cliente, /^Campo [AB]$/.test(c.empresa ?? '')]), [['Beto', false], ['Ana Paz', true]]);
     assert.ok(!JSON.stringify(codigos).includes(vencido));
     assert.equal((await pedir('clientes/anular', { maestro, id: codigos[1].id }))[0], 409); // ya usado
+
+    // Suspender corta las sesiones abiertas y el ingreso; reactivar devuelve todo como estaba.
+    const [propia, cliente] = (await pedir('clientes/lista', { maestro }))[1].empresas;
+    const suspender = async (id, si, m = maestro) => (await pedir('clientes/suspender', { maestro: m, id, si }))[0];
+    const entrar = () => pedir('sesion', { nombre: cliente.nombre, clave });
+    const galleta = await new Promise((ok) => {
+      request({ host: '127.0.0.1', port: s.address().port, path: '/api/sesion', method: 'POST', headers: { Host: 'rodeo.example', 'Content-Type': 'application/json' } },
+        (res) => { res.resume(); ok(res.headers['set-cookie'][0].split(';')[0]); }).end(JSON.stringify({ nombre: cliente.nombre, clave }));
+    });
+    const ver = () => new Promise((ok) => {
+      request({ host: '127.0.0.1', port: s.address().port, path: '/api/animales', headers: { Host: 'rodeo.example', Cookie: galleta, 'X-Empresa': cliente.id } },
+        (res) => { res.resume(); ok(res.statusCode); }).end();
+    });
+    assert.equal(await ver(), 200);
+    assert.equal(await suspender(cliente.id, true, 'otro'), 403);
+    assert.equal(await suspender(propia.id, true), 409);
+    assert.equal(await suspender(999, true), 404);
+    assert.equal(await suspender(cliente.id, true), 200);
+    assert.equal(await ver(), 401);
+    const [estado, { error }] = await entrar();
+    assert.equal(estado, 403);
+    assert.match(error, /suspendida/);
+    assert.match((await pedir('sesion', { nombre: cliente.nombre, clave: 'otra-cosa' }))[1].error, /no son correctas/);
+    assert.equal(await suspender(cliente.id, false), 200);
+    assert.equal((await entrar())[0], 200);
     assert.equal((await pedir('clientes/anular', { maestro, id: codigos[0].id }))[0], 200);
     assert.equal(await alta('Campo E', vencido), 403);
   } finally {
