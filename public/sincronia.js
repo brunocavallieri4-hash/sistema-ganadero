@@ -173,7 +173,7 @@ async function pedir(camino, metodo = 'GET', dato, { espera = 10_000, encabezado
 let ultimo = 0;
 const nuevoNumero = () => (ultimo = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), ultimo + 100_000));
 
-const DIRECTOS = /^(sesion|empresas|respaldo)$/; // no tienen sentido sin el servidor
+const DIRECTOS = /^(sesion|empresas|respaldo|clientes.*)$/; // no tienen sentido sin el servidor
 
 export async function api(camino, metodo = 'GET', dato) {
   if (DIRECTOS.test(camino)) return pedir(camino, metodo, dato, { espera: 20_000 });

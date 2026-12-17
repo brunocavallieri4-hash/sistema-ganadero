@@ -84,16 +84,25 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
     return token ? sesiones.leer(token) : null;
   };
 
+  const esMaestro = (codigo) => timingSafeEqual(resumen(codigo), resumen(internet.codigoAlta));
+  // La pantalla de clientes es solo para quien administra el sistema: cada pedido lleva el código maestro.
+  const paraAdministrar = (accion) => async (req) => {
+    const dato = await leerJson(req);
+    if (!internet) throw new ErrorDeDatos('Los códigos de clientes se usan solo en la versión de internet.', 404);
+    if (!esMaestro(dato.maestro)) throw new ErrorDeDatos('El código maestro no es correcto.', 403);
+    return accion(dato);
+  };
+
   const publicas = {
+    'POST /api/clientes/lista': paraAdministrar(async () => ({ codigos: await cuentas.codigos() })),
+    'POST /api/clientes': paraAdministrar((dato) => cuentas.generarCodigo(dato.cliente)),
+    'POST /api/clientes/anular': paraAdministrar((dato) => cuentas.anularCodigo(dato.id)),
     'GET /api/sesion': async (req) => ({ empresa: await empresaDe(req), hayEmpresas: await cuentas.hayEmpresas(), pideCodigo: Boolean(internet) }),
     'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),
     'POST /api/empresas': async (req, res) => {
       const dato = await leerJson(req);
-      // En internet, sin código cualquiera podría crear cuentas.
-      if (internet && !timingSafeEqual(resumen(dato.codigo), resumen(internet.codigoAlta))) {
-        throw new ErrorDeDatos('El código de alta no es correcto.', 403);
-      }
-      return abrirSesion(req, res, await cuentas.crear(dato));
+      // En internet, sin código cualquiera podría crear cuentas. Vale el de un cliente o el maestro (CODIGO_ALTA).
+      return abrirSesion(req, res, await cuentas.crear(dato, Boolean(internet) && !esMaestro(dato.codigo)));
     },
     'DELETE /api/sesion': async (req, res) => {
       await sesiones.cerrar(leerToken(req));

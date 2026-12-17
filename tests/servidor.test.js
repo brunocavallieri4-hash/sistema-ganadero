@@ -145,3 +145,53 @@ test('en internet: exige dominio y código de alta, y la cookie viaja solo por H
     rmSync(dir, { recursive: true });
   }
 });
+
+test('códigos de clientes: un solo uso, vencen, se anulan y los maneja solo quien tiene el maestro', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codigos-'));
+  const otras = abrirCuentas(dir);
+  const maestro = 'codigo-de-prueba';
+  const s = crearServidor(otras, { internet: { dominio: 'rodeo.example', codigoAlta: maestro } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  const pedir = (path, dato) => new Promise((ok, mal) => {
+    request({ host: '127.0.0.1', port: s.address().port, path: `/api/${path}`, method: 'POST',
+      headers: { Host: 'rodeo.example', 'Content-Type': 'application/json' } }, async (res) => {
+      let texto = '';
+      for await (const p of res) texto += p;
+      ok([res.statusCode, JSON.parse(texto)]);
+    }).on('error', mal).end(JSON.stringify(dato));
+  });
+  const alta = async (nombre, codigo) => (await pedir('empresas', { nombre, clave, codigo }))[0];
+  try {
+    for (const path of ['clientes', 'clientes/lista', 'clientes/anular']) {
+      assert.equal((await pedir(path, { cliente: 'Ana', id: 1 }))[0], 403);
+      assert.equal((await pedir(path, { cliente: 'Ana', id: 1, maestro: 'otro' }))[0], 403);
+    }
+    // Sin la empresa del dueño no se generan: ocuparían la nube antes de pasar sus datos.
+    assert.equal((await pedir('clientes', { maestro, cliente: 'Ana' }))[0], 409);
+    assert.equal(await alta('Propia', maestro), 200);
+
+    const [, { codigo }] = await pedir('clientes', { maestro, cliente: ' Ana  Paz ' });
+    assert.match(codigo, /^[2-9A-Z]{4}(-[2-9A-Z]{4}){2}$/);
+    assert.equal(await alta('Propia', codigo), 409); // un error al crear no gasta el código
+    const r = await Promise.all([alta('Campo A', codigo.toLowerCase().replaceAll('-', ' ')), alta('Campo B', codigo)]);
+    assert.deepEqual(r.sort(), [200, 403]);
+    assert.equal(await alta('Campo C', codigo), 403);
+
+    const [, { codigo: vencido }] = await pedir('clientes', { maestro, cliente: 'Beto' });
+    const ahora = Date.now;
+    Date.now = () => ahora() + 8 * 86400000;
+    try { assert.equal(await alta('Campo D', vencido), 403); } finally { Date.now = ahora; }
+
+    const [, { codigos }] = await pedir('clientes/lista', { maestro });
+    assert.deepEqual(codigos.map((c) => [c.cliente, /^Campo [AB]$/.test(c.empresa ?? '')]), [['Beto', false], ['Ana Paz', true]]);
+    assert.ok(!JSON.stringify(codigos).includes(vencido));
+    assert.equal((await pedir('clientes/anular', { maestro, id: codigos[1].id }))[0], 409); // ya usado
+    assert.equal((await pedir('clientes/anular', { maestro, id: codigos[0].id }))[0], 200);
+    assert.equal(await alta('Campo E', vencido), 403);
+  } finally {
+    s.closeAllConnections();
+    await new Promise((ok) => s.close(ok));
+    otras.cerrar();
+    rmSync(dir, { recursive: true });
+  }
+});

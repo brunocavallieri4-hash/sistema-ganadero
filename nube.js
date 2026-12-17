@@ -127,9 +127,12 @@ export function crearNube(grupo, { carpeta = join(tmpdir(), `rodeo-nube-${random
     usarRodeo: (id, accion) => usar(nombreDe(id), accion),
     hayEmpresas: () => usar(CUENTAS, (c) => c.hayEmpresas()),
     empresas: () => usar(CUENTAS, (c) => c.empresas()),
+    codigos: () => usar(CUENTAS, (c) => c.codigos()),
+    generarCodigo: (cliente) => usar(CUENTAS, (c) => c.generarCodigo(cliente)),
+    anularCodigo: (id) => usar(CUENTAS, (c) => c.anularCodigo(id)),
 
     // La cuenta y su rodeo se guardan juntos: no puede quedar una sin el otro.
-    crear: (dato) => usar(CUENTAS, (c) => c.crear(dato), ({ id }, { base, carpeta: suya }) => {
+    crear: (dato, conCodigo) => usar(CUENTAS, (c) => c.crear(dato, conCodigo), ({ id }, { base, carpeta: suya }) => {
       base.rodeoDe(id); // crea el archivo si todavía no existe
       return [{ nombre: nombreDe(id), version: 0, contenido: readFileSync(archivoDeEmpresa(suya, id)) }];
     }),

@@ -171,6 +171,12 @@ test('la entrada de Vercel atiende con dominio, código y secreto', opciones, as
     }
     assert.equal(JSON.parse((await pedir('/api/animales')).cuerpo).filter((x) => x.caravana === 'S1').length, 1);
     assert.equal((await pedir('/api/base')).cuerpo.readUInt16BE(0), 0x1f8b); // comprimida
+    const { codigo } = JSON.parse((await pedir('/api/clientes', { metodo: 'POST', dato: { maestro: CODIGO, cliente: 'Cliente' } })).cuerpo);
+    const c = copia(); // otra copia del programa: el código vale en todas, y una sola vez
+    const altas = await Promise.allSettled([c, copia()].map((n, i) => n.cuentas.crear({ nombre: `Del cliente ${i}`, clave, codigo }, true)));
+    assert.deepEqual(altas.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
+    assert.match((await c.cuentas.codigos())[0].empresa, /^Del cliente/);
+    assert.deepEqual(await c.cuentas.usarRodeo(altas.find((x) => x.value).value.id, (x) => x.listar()), []);
     assert.equal((await pedir('/salud')).estado, 200);
   } finally {
     s.closeAllConnections();

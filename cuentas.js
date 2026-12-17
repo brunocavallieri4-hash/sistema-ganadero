@@ -1,6 +1,6 @@
 // Cuentas de empresa. Cada una tiene su propia base en datos/empresas/<id>/ganado.db.
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -19,6 +19,13 @@ function validarClave(clave) {
   if (clave.length > 200) throw new ErrorDeDatos('La contraseña es demasiado larga.');
 }
 
+// Código de alta para un cliente: sirve una sola vez. Sin letras ni números que se confundan al leerlos.
+const LETRAS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const DIAS_CODIGO = 7;
+const nuevoCodigo = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => LETRAS[randomInt(LETRAS.length)]).join('')).join('-');
+// Se guarda el resumen: ni con una copia de la base se pueden conocer los códigos.
+const resumirCodigo = (v) => createHash('sha256').update(String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
+
 export function abrirCuentas(carpeta) {
   mkdirSync(carpeta, { recursive: true });
   const db = new DatabaseSync(join(carpeta, 'cuentas.db'));
@@ -28,6 +35,14 @@ export function abrirCuentas(carpeta) {
     identificador TEXT NOT NULL UNIQUE,
     sal BLOB NOT NULL,
     clave BLOB NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS codigos_alta (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente TEXT NOT NULL,
+    codigo TEXT NOT NULL UNIQUE,
+    vence INTEGER NOT NULL,
+    usado INTEGER,
+    empresa_id INTEGER
   )`);
   const rodeos = new Map();
   const intentos = new Map();
@@ -48,17 +63,54 @@ export function abrirCuentas(carpeta) {
     hayEmpresas: () => ids().length > 0,
     empresas: () => db.prepare('SELECT id, nombre FROM empresas ORDER BY id').all(),
 
-    async crear({ nombre, clave }) {
+    codigos: () => db.prepare(`SELECT c.id, c.cliente, c.vence, c.usado, e.nombre AS empresa
+      FROM codigos_alta c LEFT JOIN empresas e ON e.id = c.empresa_id ORDER BY c.id DESC`).all(),
+
+    generarCodigo(cliente) {
+      const n = limpiar(cliente);
+      if (n.length < 2 || n.length > 60) throw new ErrorDeDatos('El nombre del cliente tiene que tener entre 2 y 60 caracteres.');
+      // La primera empresa es la del dueño: además, los datos de la computadora solo se pueden pasar a una nube vacía.
+      if (!ids().length) throw new ErrorDeDatos('Primero tiene que estar tu propia empresa en este sistema. Después vas a poder generar códigos para clientes.', 409);
+      const codigo = nuevoCodigo();
+      db.prepare('INSERT INTO codigos_alta (cliente, codigo, vence) VALUES (?, ?, ?)').run(n, resumirCodigo(codigo), Date.now() + DIAS_CODIGO * 86_400_000);
+      return { cliente: n, codigo, dias: DIAS_CODIGO };
+    },
+
+    anularCodigo(id) {
+      if (!db.prepare('DELETE FROM codigos_alta WHERE id = ? AND usado IS NULL').run(Number(id) || 0).changes) {
+        throw new ErrorDeDatos('Ese código ya se usó o ya no existe.', 409);
+      }
+      return { ok: true };
+    },
+
+    // conCodigo: exige un código de cliente vigente, que queda usado junto con la cuenta.
+    async crear({ nombre, clave, codigo }, conCodigo = false) {
+      const buscarCodigo = () => {
+        if (!conCodigo) return null;
+        const c = db.prepare('SELECT id FROM codigos_alta WHERE codigo = ? AND usado IS NULL AND vence > ?').get(resumirCodigo(codigo), Date.now());
+        if (!c) throw new ErrorDeDatos('El código de alta no es correcto, ya se usó o venció.', 403);
+        return c.id;
+      };
+      buscarCodigo();
       const n = limpiar(nombre);
       if (n.length < 2 || n.length > 60) throw new ErrorDeDatos('El nombre de la empresa tiene que tener entre 2 y 60 caracteres.');
       validarClave(clave);
       const sal = randomBytes(16);
       const cifrada = await cifrar(clave, sal);
+      const idCodigo = buscarCodigo(); // otra vez: se pudo usar mientras se cifraba la contraseña
       if (buscar(n)) throw new ErrorDeDatos('Ya hay una empresa con ese nombre.', 409);
       const primera = ids().length === 0;
-      const r = db.prepare('INSERT INTO empresas (nombre, identificador, sal, clave) VALUES (?, ?, ?, ?)')
-        .run(n, identificar(n), sal, cifrada);
-      const id = Number(r.lastInsertRowid);
+      let id;
+      db.exec('BEGIN');
+      try {
+        id = Number(db.prepare('INSERT INTO empresas (nombre, identificador, sal, clave) VALUES (?, ?, ?, ?)')
+          .run(n, identificar(n), sal, cifrada).lastInsertRowid);
+        if (idCodigo) db.prepare('UPDATE codigos_alta SET usado = ?, empresa_id = ? WHERE id = ?').run(Date.now(), id, idCodigo);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
       if (primera) {
         for (const [campo, potreros] of Object.entries(UBICACIONES_INICIALES)) {
           for (const potrero of potreros) rodeoDe(id).agregarPotrero({ campo, potrero });

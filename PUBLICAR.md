@@ -15,7 +15,7 @@ Vercel no conserva los archivos que escribe el programa. Por eso los datos van a
 
 | Variable | Valor |
 |---|---|
-| `CODIGO_ALTA` | Un código secreto de 12 caracteres o más. Se pide para crear una empresa |
+| `CODIGO_ALTA` | Tu código maestro, de 12 caracteres o más. Sirve para crear tu empresa y para generar los códigos de tus clientes. No se comparte |
 | `CRON_SECRET` | Otro texto secreto, de 16 letras y números o más. Protege la tarea diaria |
 
 3. Tocar **Deploy**. Todavía va a decir que falta `DATABASE_URL`: es lo esperado.
@@ -44,6 +44,16 @@ Una vez por día, la versión publicada copia los datos en `.md` a `sistema-gana
 
 Desde ese momento hay que usar solo la dirección de internet: las dos versiones no se sincronizan. Los precios de la calculadora no se pasan; se consultan de nuevo en la primera tarea diaria.
 
+## Sumar un cliente
+
+1. En la pantalla de ingreso, tocar **Administrar clientes** (o abrir la dirección terminada en `/#/clientes`) y poner el código maestro.
+2. Escribir el nombre del cliente y tocar **Generar código**.
+3. Tocar **Copiar mensaje para enviar** y mandárselo. El enlace abre el alta con el código ya puesto; el cliente elige el nombre de su empresa y su contraseña.
+
+Cada código sirve una sola vez y vence a los 7 días. Se muestra solo al generarlo: si se pierde, se anula y se genera otro. La lista muestra cuáles se usaron y qué empresa crearon. Para generar códigos, primero tiene que estar la empresa propia en la página.
+
+Anular un código no borra una empresa ya creada. Si alguien conoce el código maestro, cambiar `CODIGO_ALTA` en Vercel y volver a publicar: las empresas siguen igual.
+
 ## Para tener en cuenta
 
 - **Copias:** todos los días se guarda una copia de cada empresa (quedan 30), en la misma base. Para tener una afuera: `node administrar-nube.js bajar`. La copia en `.md` del repositorio de datos también queda afuera.
@@ -67,7 +77,7 @@ Hace falta uno que ejecute el `Dockerfile`, dé HTTPS y tenga **disco persistent
 | Variable | Valor |
 |---|---|
 | `DOMINIO` | El dominio generado, sin `https://` ni barra final |
-| `CODIGO_ALTA` | Un código secreto de 12 caracteres o más. Se pide para crear una empresa |
+| `CODIGO_ALTA` | Tu código maestro, de 12 caracteres o más. Sirve para crear tu empresa y para generar los códigos de tus clientes. No se comparte |
 | `CARPETA_DATOS` | `/datos` |
 
 5. Como control de estado, usar la dirección `/salud`.

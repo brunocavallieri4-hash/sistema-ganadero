@@ -324,6 +324,9 @@ dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 8p
 }
 #conexion .enlace { min-height: 0; padding: 0; }
 
+.codigo-nuevo { background: var(--papel); border: 2px solid var(--potrero); border-radius: var(--radio-grande); padding: 20px; margin-bottom: 24px; }
+.codigo { font: 700 clamp(1.5rem, 7vw, 2.2rem)/1.2 ui-monospace, Consolas, monospace; letter-spacing: .04em; margin: 0; user-select: all; }
+
 /* ---------- Diálogos y avisos ---------- */
 dialog { border: 0; border-radius: var(--radio-grande); padding: 26px; max-width: min(440px, calc(100vw - 32px)); color: inherit; background: var(--papel); box-shadow: 0 24px 60px -20px rgb(0 0 0 / .5); }
 dialog[open] { display: grid; gap: 16px; animation: aparecer .16s ease-out; }

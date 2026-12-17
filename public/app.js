@@ -981,6 +981,9 @@ function verCampos(aviso = '', campo = '') {
 
 /* ---------- Ingreso ---------- */
 
+// El enlace que recibe un cliente trae su código: #/invitacion/ABCD-EFGH-JKMN
+const codigoDelEnlace = () => /^#\/invitacion\/([A-Z0-9-]{1,40})$/i.exec(location.hash)?.[1] ?? '';
+
 function verIngreso(crear, hayEmpresas, pideCodigo) {
   document.title = crear ? 'Crear empresa' : 'Entrar';
   vista.innerHTML = `
@@ -993,13 +996,16 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
           <input id="clave" name="clave" type="password" required maxlength="200" ${crear ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>
           ${crear ? '<small>Mínimo 8 caracteres.</small>' : ''}</div>
         ${crear ? '<div class="campo"><label for="repetida">Repetir contraseña</label><input id="repetida" type="password" required maxlength="200" autocomplete="new-password"></div>' : ''}
-        ${crear && pideCodigo ? '<div class="campo"><label for="codigo">Código de alta</label><input id="codigo" name="codigo" type="password" required maxlength="200" autocomplete="off"><small>Te lo da quien administra el sistema.</small></div>' : ''}
+        ${crear && pideCodigo ? '<div class="campo"><label for="codigo">Código de alta</label><input id="codigo" name="codigo" type="password" required maxlength="200" autocomplete="off"><small>Te lo da quien administra el sistema. Sirve una sola vez.</small></div>' : ''}
         ${cajaError}
         <button class="principal" style="justify-content:center">${crear ? 'Crear empresa' : 'Entrar'}</button>
       </form>
       ${hayEmpresas ? `<button class="enlace" id="cambiar">${crear ? 'Ya tengo cuenta' : 'Crear cuenta para otra empresa'}</button>`
         : '<p class="tenue">Cada empresa tiene su propio rodeo y ve solamente sus animales.</p>'}
+      ${pideCodigo ? '<a class="tenue" href="#/clientes" id="administrar">Administrar clientes</a>' : ''}
     </div>`;
+  if ($('#codigo') && codigoDelEnlace()) Object.assign($('#codigo'), { type: 'text', value: codigoDelEnlace() });
+  if ($('#administrar')) $('#administrar').onclick = () => verClientes();
   cargasDelDispositivo().then((lista) => {
     if (!lista.length) return;
     $('.ingreso form').insertAdjacentHTML('beforebegin', `<p class="problema">${lista.map(({ nombre, cuantas }) =>
@@ -1023,6 +1029,77 @@ $('#salir').onclick = async () => {
     location.reload();
   } catch (e) { avisar(e.message); }
 };
+
+/* ---------- Clientes ---------- */
+
+// El código maestro queda solo en la memoria de esta página: al cerrarla hay que volver a ponerlo.
+let maestro = '';
+
+async function verClientes(nuevo) {
+  document.title = 'Clientes';
+  const volver = empresa ? '' : '<button class="enlace" id="volver">Volver al ingreso</button>';
+  const alVolver = () => { if ($('#volver')) $('#volver').onclick = () => { location.hash = '#/'; location.reload(); }; };
+  if (!maestro) {
+    vista.innerHTML = `<div class="ingreso"><h1>Clientes</h1>
+      <p>Esta pantalla es solo para quien administra el sistema.</p>
+      <form class="seccion" style="gap:18px">
+        <div class="campo"><label for="maestro">Código maestro</label><input id="maestro" type="password" required maxlength="200" autocomplete="off">
+          <small>Es el CODIGO_ALTA que cargaste en Vercel. No se lo des a nadie.</small></div>
+        ${cajaError}
+        <button class="principal" style="justify-content:center">Entrar</button>
+      </form>${volver}</div>`;
+    alVolver();
+    alEnviar($('form', vista), async () => {
+      const valor = $('#maestro').value;
+      await api('clientes/lista', 'POST', { maestro: valor });
+      maestro = valor;
+      await verClientes();
+    });
+    $('#maestro').focus();
+    return;
+  }
+  const { codigos } = await api('clientes/lista', 'POST', { maestro });
+  const dia = (ms) => new Date(ms).toLocaleDateString('es-AR');
+  const vencido = (c) => c.vence < Date.now();
+  const mensaje = nuevo && `Hola. Para crear la cuenta de tu empresa en Rodeo, entrá a ${location.origin}/#/invitacion/${nuevo.codigo} y elegí una contraseña. Si te lo pide, tu código es ${nuevo.codigo}. Sirve una sola vez y vence en ${nuevo.dias} días.`;
+  vista.innerHTML = `<h1>Clientes</h1>
+    ${nuevo ? `<section class="seccion codigo-nuevo"><h2>Código para ${esc(nuevo.cliente)}</h2>
+      <p class="codigo">${esc(nuevo.codigo)}</p>
+      <p>Copialo ahora: no se vuelve a mostrar. Sirve una sola vez y vence en ${nuevo.dias} días.</p>
+      <div class="acciones"><button class="principal" id="copiar">Copiar mensaje para enviar</button></div></section>` : ''}
+    <section class="seccion"><h2>Cliente nuevo</h2>
+      <form class="seccion" id="generar">
+        <div class="campo"><label for="cliente">Nombre del cliente</label><input id="cliente" required minlength="2" maxlength="60" autocomplete="off"></div>
+        ${cajaError}
+        <div class="acciones"><button${nuevo ? '' : ' class="principal"'}>Generar código</button></div>
+      </form></section>
+    <section class="seccion"><h2>Códigos generados</h2>
+      ${codigos.length ? `<ul class="lista">${codigos.map((c) => `<li><div><strong>${esc(c.cliente)}</strong><br>${
+        c.usado ? `<span>Creó la empresa ${esc(c.empresa ?? '')} el ${dia(c.usado)}</span>`
+          : vencido(c) ? `<span class="problema">Venció el ${dia(c.vence)}</span>` : `<span class="tenue">Sin usar, vence el ${dia(c.vence)}</span>`}</div>${
+        c.usado ? '' : `<button class="enlace" data-anular="${c.id}">${vencido(c) ? 'Quitar' : 'Anular'}</button>`}</li>`).join('')}</ul>`
+        : '<p class="tenue">Todavía no generaste ninguno.</p>'}</section>
+    ${volver}`;
+  alVolver();
+  window.scrollTo(0, 0);
+  if (nuevo) $('#copiar').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(mensaje);
+      avisar('Mensaje copiado');
+    } catch { prompt('Copiá el mensaje:', mensaje); }
+  };
+  alEnviar($('#generar'), async () => verClientes(await api('clientes', 'POST', { maestro, cliente: $('#cliente').value })));
+  vista.querySelectorAll('[data-anular]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('¿Anular este código? Quien lo tenga ya no va a poder usarlo.')) return;
+      try {
+        await api('clientes/anular', 'POST', { maestro, id: Number(b.dataset.anular) });
+        avisar('Código anulado');
+      } catch (e) { avisar(e.message); }
+      verClientes().catch((e) => avisar(e.message));
+    };
+  });
+}
 
 /* ---------- Sin señal ---------- */
 
@@ -1080,13 +1157,14 @@ document.addEventListener('click', (ev) => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir' }[ruta] ?? 'Inicio';
+  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === (ruta || 'inicio')) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
   });
   try {
     if (ruta === 'pendientes') return verPendientes();
+    if (ruta === 'clientes') return await verClientes();
     listas = await api('listas');
     window.scrollTo(0, 0);
     if (ruta === 'animal') await verFicha(parametro);
@@ -1148,7 +1226,10 @@ async function iniciar() {
     vista.innerHTML = `<div class="vacio"><p>${esc(e.message)}</p><button onclick="location.reload()">Probar de nuevo</button></div>`;
     return;
   }
-  if (!sesion.empresa) return verIngreso(!sesion.hayEmpresas, sesion.hayEmpresas, sesion.pideCodigo);
+  if (!sesion.empresa) {
+    if (sesion.pideCodigo && location.hash === '#/clientes') return verClientes();
+    return verIngreso(!sesion.hayEmpresas || Boolean(sesion.pideCodigo && codigoDelEnlace()), sesion.hayEmpresas, sesion.pideCodigo);
+  }
   empresa = sesion.empresa;
   $('#empresa').textContent = empresa.nombre;
   $('#empresa').title = empresa.nombre;
