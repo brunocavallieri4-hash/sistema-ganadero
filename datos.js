@@ -790,6 +790,9 @@ export function abrirRodeo(carpeta) {
 
     copiarEn: (archivo) => copiarBase(db, archivo),
 
+    // Cuántas filas se escribieron desde que se abrió la base.
+    cambios: () => db.prepare('SELECT total_changes() AS n').get().n,
+
     cerrar: () => db.close(),
   };
 }

@@ -1,6 +1,52 @@
 # Publicar en internet
 
-Para que cada empresa entre desde su computadora o celular. Hace falta un servicio que ejecute el `Dockerfile`, dé HTTPS y tenga **disco persistente**: sin disco, los datos se pierden en cada actualización. Tiene que correr **una sola copia** del sistema.
+Para que cada empresa entre desde su computadora o celular. Hay dos caminos: Vercel, o un servicio con disco propio.
+
+# En Vercel
+
+Vercel no conserva los archivos que escribe el programa. Por eso los datos van a una base Postgres (Neon), que se agrega desde el mismo panel. La versión de esta computadora sigue igual y no usa esa base.
+
+**Costo:** el plan gratis de Vercel (Hobby) es solo para uso personal o no comercial. Para el trabajo de una empresa corresponde el plan Pro, que es pago. Neon tiene un plan gratis aparte, con límites.
+
+## Pasos
+
+1. En vercel.com, entrar con la cuenta de GitHub. **Add New → Project** y elegir el repositorio `sistema-ganadero`. No cambiar ninguna opción de armado.
+2. En **Environment Variables**, cargar estas dos antes de publicar:
+
+| Variable | Valor |
+|---|---|
+| `CODIGO_ALTA` | Un código secreto de 12 caracteres o más. Se pide para crear una empresa |
+| `CRON_SECRET` | Otro texto secreto, de 16 letras y números o más. Protege la tarea diaria |
+
+3. Tocar **Deploy**. Todavía va a decir que falta `DATABASE_URL`: es lo esperado.
+4. En el proyecto, **Storage → Create Database → Neon**. Elegir la región **São Paulo** y conectarla al proyecto. Eso carga `DATABASE_URL` sola.
+5. En **Deployments**, en la última, **Redeploy**.
+6. Entrar por la dirección que termina en `.vercel.app`.
+
+Con un dominio propio, agregar también la variable `DOMINIO` (sin `https://`) y volver a publicar. El sistema atiende en una sola dirección; las de prueba que arma Vercel se rechazan a propósito.
+
+## Pasar los datos de esta computadora
+
+**Antes de crear ninguna empresa en la dirección nueva**, porque nunca se pisan datos que ya estén en la nube:
+
+1. Cerrar el sistema.
+2. En la carpeta del sistema, crear un archivo `.env.local` con una línea: `DATABASE_URL=` seguida de la dirección que muestra Neon. Es secreta: no se sube a GitHub y no hay que compartirla.
+3. Ejecutar `npm install` (una sola vez) y después `node administrar-nube.js subir`.
+
+Desde ese momento hay que usar solo la dirección de internet: las dos versiones no se sincronizan. Los precios de la calculadora no se pasan; se consultan de nuevo en la primera tarea diaria.
+
+## Para tener en cuenta
+
+- **Copias:** todos los días se guarda una copia de cada empresa (quedan 30), en la misma base. Para tener una afuera: `node administrar-nube.js bajar`. El respaldo automático en GitHub es solo de la versión local.
+- **Precios:** se actualizan a partir de las 8, con un segundo intento a partir de las 14. En el plan gratis pueden salir hasta una hora después. Si una fuente rechaza a los servidores de Vercel, queda el último precio y se avisa en la lista.
+- **Flete:** no se actualiza solo en la nube. Se carga con `node administrar-nube.js flete`.
+- **Olvido de contraseña:** `node administrar-nube.js clave`. Cierra las sesiones abiertas de esa empresa.
+- **Actualizaciones:** cada cambio del sistema que llega a GitHub se publica solo. Los respaldos de datos no.
+- **Señal:** hace falta conexión para usarlo.
+
+# En un servicio con disco propio
+
+Hace falta uno que ejecute el `Dockerfile`, dé HTTPS y tenga **disco persistente**: sin disco, los datos se pierden en cada actualización. Tiene que correr **una sola copia** del sistema.
 
 ## Pasos (ejemplo con Railway)
 

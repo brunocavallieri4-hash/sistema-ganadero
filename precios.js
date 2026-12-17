@@ -166,22 +166,29 @@ async function traerDeInternet(url, { pausa = 0, ...opciones } = {}) {
   return r.text();
 }
 
-export function crearPrecios(carpeta, { traer = traerDeInternet, ahora = Date.now } = {}) {
+// El sistema y la tarea diaria comparten el archivo: se lee cada vez para no pisar lo que guardó el otro.
+function enArchivo(carpeta) {
   const archivo = join(carpeta, 'precios.json');
-  // El sistema y la tarea diaria comparten el archivo: se lee cada vez para no pisar lo que guardó el otro.
+  const leer = () => { try { return JSON.parse(readFileSync(archivo, 'utf8')); } catch { return {}; /* primera vez */ } };
+  return {
+    leer,
+    guardar(id, cambios) {
+      const precios = leer();
+      precios[id] = { ...precios[id], ...cambios };
+      mkdirSync(carpeta, { recursive: true });
+      writeFileSync(`${archivo}.tmp`, JSON.stringify(precios, null, 1));
+      renameSync(`${archivo}.tmp`, archivo);
+    },
+  };
+}
+
+export function crearPrecios(carpeta, { traer = traerDeInternet, ahora = Date.now, almacen = enArchivo(carpeta) } = {}) {
+  const { guardar } = almacen;
   function cargar() {
-    let guardados = {};
-    try { guardados = JSON.parse(readFileSync(archivo, 'utf8')); } catch { /* primera vez */ }
+    const guardados = almacen.leer();
     return Object.fromEntries(Object.keys(FUENTES).map((id) =>
       [id, { ...INICIALES[id], consultado: null, intento: 0, error: null, ...guardados[id] }]));
   }
-  const guardar = (id, cambios) => {
-    const precios = cargar();
-    Object.assign(precios[id], cambios);
-    mkdirSync(carpeta, { recursive: true });
-    writeFileSync(`${archivo}.tmp`, JSON.stringify(precios, null, 1));
-    renameSync(`${archivo}.tmp`, archivo);
-  };
   // La jornada empieza a las 8: lo consultado antes cuenta para el día anterior.
   const jornada = (ms) => new Date(ms - 8 * 3600000).toLocaleDateString('sv-SE');
 

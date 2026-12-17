@@ -1,0 +1,14 @@
+respaldo
+datos
+datos-*
+tests
+.claude
+.env*
+*.cmd
+*.md
+Dockerfile
+servidor.js
+respaldo.js
+clave.js
+actualizar-precios.js
+administrar-nube.js

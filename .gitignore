@@ -2,3 +2,6 @@
 datos/
 datos-prueba/
 node_modules/
+.env*
+datos-nube-*/
+.vercel/

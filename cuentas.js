@@ -12,7 +12,7 @@ const ESPERA_MS = 60_000;
 
 const limpiar = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
 // "Estancia Ñandú" y "estancia nandu" son la misma empresa al entrar.
-const identificar = (v) => limpiar(v).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const identificar = (v) => limpiar(v).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 function validarClave(clave) {
   if (typeof clave !== 'string' || clave.length < 8) throw new ErrorDeDatos('La contraseña tiene que tener al menos 8 caracteres.');
@@ -42,6 +42,9 @@ export function abrirCuentas(carpeta) {
 
   return {
     rodeoDe,
+    ids,
+    usarRodeo: (id, accion) => accion(rodeoDe(id)),
+    cambios: () => db.prepare('SELECT total_changes() AS n').get().n,
     hayEmpresas: () => ids().length > 0,
 
     async crear({ nombre, clave }) {
