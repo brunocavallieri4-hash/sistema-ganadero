@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirCuentas } from '../cuentas.js';
@@ -38,11 +38,23 @@ test('sube los datos, no repite si no hay cambios, avisa si falla y se recupera'
     assert.equal((await respaldo.subir()).error, null);
     assert.equal(subidos(), 2);
 
+    // Si GitHub tiene un cambio nuevo hecho desde otro lado, lo trae y sube igual.
+    const otro = join(base, 'otro');
+    execFileSync('git', ['clone', remoto, otro], { stdio: 'ignore' });
+    const g2 = (...a) => execFileSync('git', a, { cwd: otro, stdio: 'ignore' });
+    g2('config', 'user.name', 'Otro'); g2('config', 'user.email', 'otro@example.com');
+    writeFileSync(join(otro, 'nuevo.txt'), 'actualización');
+    g2('add', 'nuevo.txt'); g2('commit', '-m', 'Actualización'); g2('push', 'origin', 'main');
+    rodeo.crear({ ...vaca, caravana: '3' });
+    assert.equal((await respaldo.subir()).error, null);
+    assert.ok(existsSync(join(raiz, 'nuevo.txt')));
+    assert.equal(subidos(), 4);
+
     // Recuperación real: clonar y abrir la copia.
     execFileSync('git', ['clone', remoto, join(base, 'clon')], { stdio: 'ignore' });
     const recuperado = abrirCuentas(join(base, 'clon', 'respaldo'));
     const { id } = await recuperado.entrar({ nombre: 'la prueba', clave: 'clave-de-prueba' });
-    assert.deepEqual(recuperado.rodeoDe(id).listar().map((a) => a.caravana), ['1', '2']);
+    assert.deepEqual(recuperado.rodeoDe(id).listar().map((a) => a.caravana), ['1', '2', '3']);
     recuperado.cerrar();
   } finally {
     cuentas.cerrar();

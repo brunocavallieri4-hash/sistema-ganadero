@@ -28,7 +28,15 @@ export function crearRespaldoGit(raiz, cuentas) {
         await git('commit', '-m', 'Respaldo de datos', '--', COPIA);
       }
       // Se sube siempre: así también salen los respaldos que quedaron pendientes sin internet.
-      await git('push', 'origin', 'HEAD');
+      try {
+        await git('push', 'origin', 'HEAD');
+      } catch {
+        // GitHub tiene cambios nuevos (por ejemplo, una actualización del sistema): se traen y se reintenta.
+        await git('pull', '--rebase', '--autostash', 'origin', await git('rev-parse', '--abbrev-ref', 'HEAD'))
+          .catch(async (e) => { await git('rebase', '--abort').catch(() => {}); throw e; });
+        await git('push', 'origin', 'HEAD');
+        estado.actualizado = true;
+      }
       estado.ultimo = new Date().toISOString();
       estado.error = null;
     } catch (e) {
