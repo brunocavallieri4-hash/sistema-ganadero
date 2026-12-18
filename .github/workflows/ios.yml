@@ -3,11 +3,15 @@
 name: App de iPhone
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Tipo de Mac de GitHub (si una fila está llena, probar otra)
+        default: macos-15
 permissions:
   contents: read
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
