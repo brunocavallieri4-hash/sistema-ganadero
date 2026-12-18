@@ -86,3 +86,15 @@ El puerto lo define la plataforma con `PORT`. Si falta el código o la carpeta, 
 - **Olvido de contraseña:** en la consola del servicio, `node clave.js`.
 - **Señal:** funciona sin conexión después de abrirlo una vez. Ver "Sin señal" en `LEEME.md`.
 - Las sesiones duran 12 horas y se cierran al actualizar el sistema.
+
+# App de Android (APK)
+
+La app abre la página a pantalla completa, con su ícono, usando Chrome del celular. Funciona sin señal igual que la página y toma sola los cambios del sistema: solo hace falta un APK nuevo para cambiar el nombre, el ícono o la dirección.
+
+- **Requisitos del celular:** Android 7 o más nuevo, con Chrome.
+- **Instalar:** pasar el archivo `Rodeo.apk` al celular, abrirlo y permitir la instalación de esa fuente cuando lo pida.
+- **Vínculo:** `public/.well-known/assetlinks.json` le dice a Chrome que la app es de esta página. Si falta o cambia la llave, la app muestra una barra con la dirección arriba.
+- **Llave de firma:** está solo en la computadora donde se armó, fuera de este repositorio. Sin ella no se puede actualizar la app instalada: hay que desinstalarla, y eso borra lo que no se subió. Guardar una copia afuera.
+- **Versión nueva:** en la carpeta del armador, `node armar.mjs 2` (un número mayor cada vez).
+- **Con dominio propio:** hay que armar un APK nuevo con esa dirección y publicar el mismo `assetlinks.json` en el dominio.
+- **iPhone:** no hay APK. Se instala desde Safari con "Agregar a inicio".
