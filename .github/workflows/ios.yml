@@ -1,0 +1,28 @@
+# Arma la app de iPhone (Rodeo.ipa) en una Mac de GitHub. Se corre a mano desde la pestaña Actions.
+# Sale SIN FIRMA: para instalarla en un iPhone hay que firmarla con una cuenta de Apple Developer.
+name: App de iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generar el proyecto de Xcode
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      - name: Armar
+        working-directory: ios
+        run: |
+          xcodebuild -project Rodeo.xcodeproj -scheme Rodeo -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/Rodeo.app Payload/
+          zip -qry Rodeo-sin-firma.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rodeo-ipa
+          path: ios/Rodeo-sin-firma.ipa
+          retention-days: 30

@@ -8,3 +8,7 @@ node_modules/
 .env*
 datos-nube-*/
 .vercel/
+ios/build/
+ios/Payload/
+ios/*.ipa
+ios/Rodeo.xcodeproj/

@@ -1,0 +1,35 @@
+# Proyecto de Xcode para la app de iPhone. Se genera con XcodeGen (ver .github/workflows/ios.yml).
+name: Rodeo
+options:
+  bundleIdPrefix: app.vercel.sistemaganaderothree
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Rodeo:
+    type: application
+    platform: iOS
+    sources: [Rodeo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.vercel.sistemaganaderothree.rodeo
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Rodeo/Info.plist
+      properties:
+        CFBundleDisplayName: Rodeo
+        CFBundleName: Rodeo
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Dominio propio de la app: sin esto iOS no deja que la página trabaje sin señal.
+        WKAppBoundDomains: [sistema-ganadero-three.vercel.app]
