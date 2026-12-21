@@ -27,9 +27,9 @@ const vaca = (caravana) => ({ caravana, color_caravana: 'Amarillo', tipo: 'Vaca'
 
 function cliente() {
   let cookie = '', id = '';
-  const pedir = async (camino, metodo = 'GET', dato, tipo = 'application/json') => {
+  const pedir = async (camino, metodo = 'GET', dato, tipo = 'application/json', extra = {}) => {
     const r = await fetch(base + camino, { method: metodo, body: dato && JSON.stringify(dato),
-      headers: { cookie, 'x-empresa': id, ...(dato && { 'content-type': tipo }) } });
+      headers: { cookie, 'x-empresa': id, ...(dato && { 'content-type': tipo }), ...extra } });
     const nueva = r.headers.get('set-cookie');
     if (nueva) cookie = nueva.split(';')[0];
     const texto = await r.text();
@@ -221,61 +221,60 @@ test('códigos de clientes: un solo uso, vencen, se anulan y los maneja solo qui
   }
 });
 
-test('empleados: entran con su código, solo cargan, y al quitarlos quedan afuera', async () => {
-  const duenio = cliente(), juan = cliente(), otro = cliente();
+test('perfiles: el empleado entra con la contraseña de la empresa y su nombre, solo carga, y todo queda en el historial', async () => {
+  const duenio = cliente(), juan = cliente();
   assert.equal((await duenio('empresas', 'POST', { nombre: 'La Esperanza', clave })).estado, 200);
   assert.equal((await duenio('sesion')).cuerpo.empresa.rol, 'general');
   await duenio('potreros', 'POST', { campo: 'Montes', potrero: 'Río' });
-  const madre = (await duenio('animales', 'POST', vaca('M1'))).cuerpo;
+  const op = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  // Como lo manda la página: cada cambio con su número de carga.
+  const cargar = (c, camino, metodo, dato) => c(camino, metodo, dato, 'application/json', { 'x-operacion': String(op()), 'x-dia': new Date().toLocaleDateString('sv-SE') });
+  const madre = (await cargar(duenio, 'animales', 'POST', vaca('M1'))).cuerpo;
 
-  const alta = await duenio('equipo', 'POST', { nombre: ' Juan  Pérez ' });
-  assert.equal(alta.estado, 200);
-  assert.match(alta.cuerpo.clave, /^[2-9A-Z]{4}(-[2-9A-Z]{4}){2}$/);
-  assert.equal((await duenio('equipo', 'POST', { nombre: 'juan pérez' })).estado, 409);
-  assert.deepEqual((await duenio('equipo')).cuerpo.map((u) => u.nombre), ['Juan Pérez']);
-  assert.ok(!JSON.stringify((await duenio('equipo')).cuerpo).includes(alta.cuerpo.clave));
-
-  // Con el nombre de la empresa y su código, escrito como venga.
-  const r = await juan('sesion', 'POST', { nombre: 'la esperanza', clave: alta.cuerpo.clave.toLowerCase().replaceAll('-', ' ') });
+  assert.equal((await juan('sesion', 'POST', { nombre: 'la esperanza', clave, perfil: 'simple' })).estado, 400); // falta el nombre
+  assert.equal((await juan('sesion', 'POST', { nombre: 'la esperanza', clave: 'otra-clave', perfil: 'simple', empleado: 'Juan' })).estado, 403);
+  const r = await juan('sesion', 'POST', { nombre: 'la esperanza', clave, perfil: 'simple', empleado: '  Juan   Pérez ' });
   assert.equal(r.estado, 200);
-  assert.deepEqual(r.cuerpo.empresa, { id: madre.id && r.cuerpo.empresa.id, nombre: 'La Esperanza', rol: 'simple', usuario: { id: alta.cuerpo.id, nombre: 'Juan Pérez' } });
+  assert.deepEqual(r.cuerpo.empresa, { id: r.cuerpo.empresa.id, nombre: 'La Esperanza', rol: 'simple', usuario: { nombre: 'Juan Pérez' } });
+  assert.deepEqual((await juan('sesion')).cuerpo.empresa, r.cuerpo.empresa);
 
   // Puede ver y cargar...
-  assert.equal((await juan('animales')).estado, 200);
   assert.equal((await juan(`animales/${madre.id}`)).estado, 200);
-  const nuevo = await juan('animales', 'POST', vaca('E1'));
+  const nuevo = await cargar(juan, 'animales', 'POST', vaca('E1'));
   assert.equal(nuevo.estado, 200);
-  assert.equal((await juan(`animales/${madre.id}/pesajes`, 'POST', { kilos: 420, fecha: '2026-12-01' })).estado, 200);
-  assert.equal((await juan('sanidad', 'POST', { ids: [madre.id], tratamiento: 'Vacuna', producto: 'Aftosa', fecha: '2026-12-01' })).estado, 200);
-  assert.equal((await juan('eventos', 'POST', { ids: [madre.id], tipo: 'Tacto', fecha: '2026-12-01', resultado: 'Vacía' })).estado, 200);
-  // ...pero no cambiar ni borrar nada, ni ver números del negocio ni el equipo.
+  assert.equal((await cargar(juan, `animales/${madre.id}/pesajes`, 'POST', { kilos: 420, fecha: '2026-12-01' })).estado, 200);
+  assert.equal((await cargar(juan, 'sanidad', 'POST', { ids: [madre.id, nuevo.cuerpo.id], tratamiento: 'Vacuna', producto: 'Aftosa', fecha: '2026-12-01' })).estado, 200);
+  // ...pero no cambiar ni borrar nada, ni ver números del negocio ni el historial.
   for (const [camino, metodo, dato] of [[`animales/${madre.id}`, 'PUT', { raza: 'Criolla' }], [`animales/${madre.id}`, 'DELETE'],
     [`animales/${madre.id}/baja`, 'POST', { motivo: 'Muerte', fecha: '2026-12-01' }], ['pases', 'POST', { ids: [madre.id], etapa: 'Recría' }],
-    ['potreros', 'POST', { campo: 'Otro', potrero: 'Uno' }], ['stock.xlsx'], ['calculadora'], ['equipo'], ['equipo', 'POST', { nombre: 'Yo' }]]) {
+    ['potreros', 'POST', { campo: 'Otro', potrero: 'Uno' }], ['stock.xlsx'], ['calculadora'], ['historial']]) {
     assert.equal((await juan(camino, metodo, dato)).estado, 403, `${metodo ?? 'GET'} ${camino}`);
   }
-  // Lo cargado sin señal pasa por el mismo control, carga por carga.
+  // Lo cargado sin señal pasa por el mismo control, y lleva quién lo cargó; un empleado no puede figurar como dueño.
+  const hace = Date.now() - 3 * 3600_000;
   const { cuerpo: { resultados } } = await juan('operaciones', 'POST', { operaciones: [
-    { id: Date.now() * 1000 + 1, dia: '2026-12-01', metodo: 'POST', camino: 'animales', dato: vaca('E2') },
-    { id: Date.now() * 1000 + 2, dia: '2026-12-01', metodo: 'DELETE', camino: `animales/${nuevo.cuerpo.id}` }] });
-  assert.deepEqual(resultados.map((x) => x.ok), [true, false], JSON.stringify(resultados));
+    { id: hace * 1000 + 1, dia: '2026-12-01', metodo: 'POST', camino: `animales/${madre.id}/problemas`, dato: { problema: 'Tratamiento especial', detalle: 'Renguera', fecha: '2026-12-01' }, quien: { nombre: 'Pedro', perfil: 'simple' } },
+    { id: hace * 1000 + 2, dia: '2026-12-01', metodo: 'DELETE', camino: `animales/${nuevo.cuerpo.id}` },
+    { id: hace * 1000 + 3, dia: '2026-12-01', metodo: 'POST', camino: 'eventos', dato: { ids: [madre.id], tipo: 'Tacto', fecha: '2026-12-01', resultado: 'Vacía' }, quien: { nombre: 'Jefe', perfil: 'general' } }] });
+  assert.deepEqual(resultados.map((x) => x.ok), [true, false, true], JSON.stringify(resultados));
   assert.match(resultados[1].error, /empleado/);
-  assert.equal((await duenio(`animales/${nuevo.cuerpo.id}`)).estado, 200);
 
-  // Otro empleado no puede usar la contraseña del dueño para ser empleado, ni al revés.
-  assert.equal((await otro('sesion', 'POST', { nombre: 'La Esperanza', clave: 'cualquier-cosa' })).estado, 403);
-
-  // Contraseña nueva: la vieja deja de servir y el que había entrado queda afuera.
-  const renovada = await duenio(`equipo/${alta.cuerpo.id}/clave`, 'POST', {});
-  assert.notEqual(renovada.cuerpo.clave, alta.cuerpo.clave);
-  assert.equal((await juan('animales')).estado, 401);
-  assert.equal((await juan('sesion', 'POST', { nombre: 'La Esperanza', clave: alta.cuerpo.clave })).estado, 403);
-  assert.equal((await juan('sesion', 'POST', { nombre: 'La Esperanza', clave: renovada.cuerpo.clave })).estado, 200);
-  // Quitarlo lo deja afuera.
-  assert.equal((await duenio(`equipo/${alta.cuerpo.id}`, 'DELETE')).estado, 200);
-  assert.equal((await juan('animales')).estado, 401);
-  assert.equal((await juan('sesion', 'POST', { nombre: 'La Esperanza', clave: renovada.cuerpo.clave })).estado, 403);
-  assert.deepEqual((await duenio('equipo')).cuerpo, []);
+  // El dueño ve el historial: quién, qué, sobre qué animal y cuándo.
+  await cargar(duenio, `animales/${madre.id}`, 'PUT', { campo: 'Montes', potrero: 'Río', raza: 'Criolla' });
+  const historial = (await duenio('historial')).cuerpo;
+  assert.deepEqual(historial.map((h) => [h.quien, h.perfil, h.que, h.caravanas]), [
+    ['Dueño', 'general', 'Editó: raza', 'M1 (Amarillo)'],
+    ['Juan Pérez', 'simple', 'Sanidad: Vacuna Aftosa a 2 animales', 'M1 (Amarillo), E1 (Amarillo)'],
+    ['Juan Pérez', 'simple', 'Pesó: 420 kg', 'M1 (Amarillo)'],
+    ['Juan Pérez', 'simple', 'Cargó una vaca', 'E1'],
+    ['Dueño', 'general', 'Cargó una vaca', 'M1'],
+    ['Juan Pérez', 'simple', 'Tacto: Vacía', 'M1 (Amarillo)'],
+    ['Pedro', 'simple', 'Anotó un problema: Tratamiento especial', 'M1 (Amarillo)'],
+    ['Dueño', 'general', 'Agregó el potrero Montes / Río', ''],
+  ].filter(([, , que]) => que !== 'Agregó el potrero Montes / Río')); // el potrero se cargó sin número de carga
+  const deTres = historial.find((h) => h.que === 'Tacto: Vacía');
+  assert.ok(Math.abs(deTres.cuando - hace) < 5, 'la hora es la del momento de la carga, no la de la subida');
+  assert.deepEqual((await duenio(`animales/${madre.id}`)).cuerpo.historial.map((h) => h.que).slice(0, 2), ['Editó: raza', 'Pesó: 420 kg']);
 });
 
 test('quien administra entra al campo de un cliente con el código maestro', async () => {

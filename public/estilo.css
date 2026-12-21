@@ -444,8 +444,8 @@ dialog::backdrop { background: rgb(27 50 20 / .55); backdrop-filter: blur(2px); 
 /* ---------- Usuarios: el empleado ve una versión simple ---------- */
 body[data-rol="simple"] :is([data-solo="general"], .ficha-cabecera .acciones, [data-ir="mover"], [data-ir="pasar"], #mover, #pasar, .zona-baja,
   [data-quitar-peso], [data-quitar-sanidad], [data-quitar-evento], [data-quitar], [data-resolver]) { display: none !important; }
-.cuenta #ir-equipo { color: #fff; text-decoration: none; font-weight: 600; padding: 8px 10px; border-radius: var(--radio); }
-.cuenta #ir-equipo:hover { background: var(--monte-2); }
+.cuenta #ir-historial { color: #fff; text-decoration: none; font-weight: 600; padding: 8px 10px; border-radius: var(--radio); }
+.cuenta #ir-historial:hover { background: var(--monte-2); }
 .admin { background: var(--caravana); color: var(--monte); font-weight: 700; font-size: .78rem; padding: 3px 8px; border-radius: 999px; letter-spacing: .03em; }
 .busqueda-grande { display: grid; gap: 8px; }
 .busqueda-grande label { font-weight: 600; }
@@ -453,3 +453,9 @@ body[data-rol="simple"] :is([data-solo="general"], .ficha-cabecera .acciones, [d
 .busqueda-grande input { width: 100%; min-width: 0; min-height: 60px; font: 600 1.6rem var(--numeros); }
 .busqueda-grande button { min-height: 60px; padding-inline: 22px; }
 .atajos-grandes .boton { min-height: 96px; font-size: 1.25rem; }
+.quien { font-weight: 700; }
+.quien::after { content: ' · '; font-weight: 400; color: var(--tenue); }
+.quien[data-perfil="simple"] { color: var(--potrero-oscuro); }
+.quien[data-perfil="admin"] { color: #8a5a00; }
+.historial li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; }
+.historial .hora { font: 600 1.05rem var(--numeros); font-variant-numeric: tabular-nums; color: var(--tenue); padding-top: 1px; }

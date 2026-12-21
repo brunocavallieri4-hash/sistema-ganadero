@@ -15,12 +15,12 @@ import { crearPrecios } from './precios.js';
 const VUELTAS = 8;
 const FRESCURA = 1000; // ms sin volver a preguntarle a GitHub si algo cambió
 const CUENTAS = 'cuentas', PRECIOS = 'precios';
-const INDICE = 'README.md', EMPRESAS = 'sistema/empresas.md', CODIGOS = 'sistema/codigos.md', USUARIOS = 'sistema/usuarios.md', ARCHIVO_PRECIOS = 'sistema/precios.json';
+const INDICE = 'README.md', EMPRESAS = 'sistema/empresas.md', CODIGOS = 'sistema/codigos.md', ARCHIVO_PRECIOS = 'sistema/precios.json';
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Qué archivos forman cada base. El resumen de la empresa es solo para leer en GitHub.
 const esDe = (nombre) => {
-  if (nombre === CUENTAS) return (c) => c === EMPRESAS || c === CODIGOS || c === USUARIOS || c === INDICE;
+  if (nombre === CUENTAS) return (c) => c === EMPRESAS || c === CODIGOS || c === INDICE;
   if (nombre === PRECIOS) return (c) => c === ARCHIVO_PRECIOS;
   return (c) => c.startsWith(`empresas/${nombre}/`) && c.endsWith('.md') && !c.endsWith('/README.md');
 };
@@ -110,7 +110,7 @@ export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rode
       if (nombre === CUENTAS) {
         // Las que subió el sistema de la computadora figuran solo en el índice: todavía no tienen contraseña.
         const cuentas = tabla(EMPRESAS), ids = new Set(cuentas.map((e) => e.id));
-        base.cargar({ empresas: [...cuentas, ...tabla(INDICE).filter((e) => !ids.has(e.id))], codigos: tabla(CODIGOS), usuarios: tabla(USUARIOS) });
+        base.cargar({ empresas: [...cuentas, ...tabla(INDICE).filter((e) => !ids.has(e.id))], codigos: tabla(CODIGOS) });
       } else {
         base.cargarTablas(Object.fromEntries(Object.entries(textos).map(([c, t]) => [c.split('/')[2].slice(0, -3), deTabla(t)])));
       }
@@ -129,12 +129,11 @@ export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rode
       const { nombre: empresa } = await usar(CUENTAS, (c) => c.empresas().find((e) => e.id === Number(nombre)));
       return archivosDeEmpresa(nombre, empresa, base.tablas({ conCargas: true }));
     }
-    const { empresas, codigos, usuarios } = base.volcar();
+    const { empresas, codigos } = base.volcar();
     return {
       [INDICE]: indiceDeEmpresas(base.empresas()),
       [EMPRESAS]: `# Cuentas\n\nLas contraseñas no se pueden leer: se guarda un resumen cifrado. No editar.\n\n${aTabla(empresas.filas, empresas.columnas)}\n`,
       [CODIGOS]: `# Códigos de alta\n\n${aTabla(codigos.filas, codigos.columnas)}\n`,
-      [USUARIOS]: `# Empleados\n\nCada uno entra con el nombre de su empresa y su propia contraseña. Las contraseñas no se pueden leer. No editar.\n\n${aTabla(usuarios.filas, usuarios.columnas)}\n`,
     };
   }
 
@@ -161,8 +160,7 @@ export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rode
     throw new ErrorDeDatos('Otro dispositivo está guardando al mismo tiempo. Probá de nuevo.', 503);
   });
 
-  const METODOS = ['hayEmpresas', 'empresas', 'entrar', 'cambiarClave', 'renovarClave', 'clientes', 'suspender', 'codigos', 'generarCodigo', 'anularCodigo',
-    'equipo', 'agregarUsuario', 'renovarUsuario', 'quitarUsuario', 'comoAdministrador'];
+  const METODOS = ['hayEmpresas', 'empresas', 'entrar', 'cambiarClave', 'renovarClave', 'clientes', 'suspender', 'codigos', 'generarCodigo', 'anularCodigo', 'comoAdministrador'];
   const cuentas = {
     usarRodeo: (id, accion) => usar(String(id), accion),
     ...Object.fromEntries(METODOS.map((m) => [m, (...datos) => usar(CUENTAS, (c) => c[m](...datos))])),
@@ -177,10 +175,10 @@ export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rode
   const llave = createHmac('sha256', secreto).update('sesiones').digest();
   const sellar = (texto) => createHmac('sha256', llave).update(texto).digest();
   const sesiones = {
-    async abrir({ id, usuario, admin }) {
-      const { serie, serieUsuario } = await usar(CUENTAS, (c) => c.series(id, usuario?.id));
+    async abrir({ id, rol, usuario, admin }) {
+      const serie = await usar(CUENTAS, (c) => c.serieDe(id));
       const texto = Buffer.from(JSON.stringify({ id, serie, vence: Date.now() + DURACION_EN_INTERNET,
-        ...(usuario && { usuario: usuario.id, serieUsuario }), ...(admin && { admin: true }) })).toString('base64url');
+        ...(rol === 'simple' && { rol, empleado: usuario?.nombre }), ...(admin && { admin: true }) })).toString('base64url');
       return `${texto}.${sellar(texto).toString('base64url')}`;
     },
     async leer(token) {
@@ -189,7 +187,6 @@ export function crearNube(repositorio, { secreto, carpeta = join(tmpdir(), `rode
       if (recibido.length !== bueno.length || !timingSafeEqual(recibido, bueno)) return null;
       const sesion = JSON.parse(Buffer.from(texto, 'base64url').toString());
       if (!sesion.serie || sesion.vence < Date.now()) return null;
-      // Quitar un empleado o cambiarle la contraseña cambia su serie: su sesión deja de valer.
       return usar(CUENTAS, (c) => c.vigente(sesion));
     },
     cerrar() {}, // "Salir" borra la cookie del dispositivo

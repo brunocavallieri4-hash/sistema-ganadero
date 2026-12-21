@@ -253,21 +253,18 @@ test('la entrada de Vercel atiende con dominio, código y secreto', async () => 
   }
 });
 
-test('empleados en internet: quedan en GitHub para todas las copias y su sesión se corta al quitarlos', async () => {
+test('perfiles en internet: la sesión recuerda al empleado, y la del administrador se distingue', async () => {
   const a = copia(g);
   const empresa = await a.cuentas.entrar({ nombre: 'Estancia Ñandú', clave });
-  const { id, clave: suya } = await a.cuentas.agregarUsuario(empresa.id, 'Juan');
-  const b = copia(g);
-  const juan = await b.cuentas.entrar({ nombre: 'Estancia Ñandú', clave: suya });
-  assert.deepEqual(juan, { id: empresa.id, nombre: 'Estancia Ñandú', rol: 'simple', usuario: { id, nombre: 'Juan' } });
-  const token = await b.sesiones.abrir(juan);
-  assert.deepEqual(await copia(g).sesiones.leer(token), juan);
-  // El dueño sigue entrando como dueño, y quien administra entra con todo el acceso.
+  const juan = { ...empresa, rol: 'simple', usuario: { nombre: 'Juan' } };
+  assert.deepEqual(await copia(g).sesiones.leer(await a.sesiones.abrir(juan)), juan);
   assert.equal((await copia(g).sesiones.leer(await a.sesiones.abrir(empresa))).rol, 'general');
   const admin = await a.cuentas.comoAdministrador(empresa.id);
   assert.deepEqual(await copia(g).sesiones.leer(await a.sesiones.abrir(admin)), { ...admin, rol: 'general', admin: true });
-  // Quitarlo corta su sesión en todas las copias.
-  await copia(g).cuentas.quitarUsuario(empresa.id, id);
-  assert.equal(await copia(g).sesiones.leer(token), null);
-  await assert.rejects(copia(g).cuentas.entrar({ nombre: 'Estancia Ñandú', clave: suya }), /no son correctas/);
+  // Cambiar la contraseña de la empresa deja afuera también a los empleados.
+  const t = await a.sesiones.abrir(juan);
+  const { clave: nueva } = await a.cuentas.renovarClave(empresa.id);
+  assert.equal(await copia(g).sesiones.leer(t), null);
+  await a.cuentas.cambiarClave('Estancia Ñandú', clave);
+  assert.ok(nueva);
 });

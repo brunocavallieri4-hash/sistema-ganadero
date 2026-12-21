@@ -47,7 +47,7 @@ const CON_DETALLE = 'Tratamiento especial';
 const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
   'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id', 'etapa'];
 
-const TABLAS = ['animales', 'problemas', 'potreros', 'pesajes', 'pases', 'eventos', 'sanidad', 'ajustes', 'metas'];
+const TABLAS = ['animales', 'problemas', 'potreros', 'pesajes', 'pases', 'eventos', 'sanidad', 'ajustes', 'metas', 'registro'];
 
 // El número se puede repetir con otro color: los dos juntos identifican al animal.
 // Única excepción: el ternero al pie que lleva la caravana de su madre (lo controla validar).
@@ -177,6 +177,18 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     );
     CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS operaciones (id INTEGER PRIMARY KEY);
+    -- Historial: quién hizo cada cambio y cuándo. id es el de la carga; cuando, el momento en que se hizo (milisegundos).
+    -- Sin vínculo con animales: queda aunque se borre la ficha.
+    CREATE TABLE IF NOT EXISTS registro (
+      id INTEGER PRIMARY KEY,
+      cuando INTEGER NOT NULL,
+      quien TEXT NOT NULL,
+      perfil TEXT NOT NULL,
+      que TEXT NOT NULL,
+      animal_id INTEGER,
+      caravanas TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS registro_animal ON registro(animal_id);
     CREATE TABLE IF NOT EXISTS metas (etapa TEXT PRIMARY KEY, kilos REAL NOT NULL);
   `);
 
@@ -543,6 +555,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
       padre: pariente(a.padre_id),
       hijos: db.prepare('SELECT id, caravana, color_caravana FROM animales WHERE madre_id = ? OR padre_id = ? ORDER BY id DESC').all(a.id, a.id),
       problemas: db.prepare('SELECT id, problema, detalle, fecha, resuelto FROM problemas WHERE animal_id = ? ORDER BY resuelto IS NOT NULL, fecha DESC, id DESC').all(a.id),
+      historial: db.prepare('SELECT cuando, quien, perfil, que FROM registro WHERE animal_id = ? ORDER BY cuando DESC, id DESC LIMIT 30').all(a.id),
     };
   };
 
@@ -800,7 +813,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
 
     // Aplica una sola vez lo que se cargó en un dispositivo, aunque llegue repetido.
     // id: número único que pone el dispositivo. dia: cuándo se cargó.
-    aplicar({ id, dia: cuando }, accion) {
+    // anotar(resultado): lo que queda en el historial, o nada.
+    aplicar({ id, dia: cuando }, accion, anotar = null) {
       if (!Number.isSafeInteger(id) || id < 1e14) throw new ErrorDeDatos('La carga no tiene un número válido.');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(cuando ?? '')) throw new ErrorDeDatos('La carga no tiene fecha.');
       if (cuando > hoy()) throw new ErrorDeDatos('La fecha de ese dispositivo está adelantada. Corregila y volvé a intentar.');
@@ -811,10 +825,27 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
         try {
           const resultado = accion();
           db.prepare('INSERT INTO operaciones (id) VALUES (?)').run(id);
+          if (anotar) {
+            const r = anotar(resultado);
+            // El número de la carga lleva el momento en que se hizo en el dispositivo.
+            db.prepare('INSERT INTO registro (id, cuando, quien, perfil, que, animal_id, caravanas) VALUES (?, ?, ?, ?, ?, ?, ?)')
+              .run(id, Math.floor(id / 1000), r.quien, r.perfil, r.que.slice(0, 300), r.animal_id ?? null, r.caravanas.slice(0, 300));
+          }
           return resultado;
         } finally { operacion = null; }
       });
     },
+
+    // Para describir los cambios en el historial.
+    caravanaDe: (id) => {
+      const a = db.prepare('SELECT caravana, color_caravana FROM animales WHERE id = ?').get(id);
+      return a ? `${a.caravana}${a.color_caravana ? ` (${a.color_caravana})` : ''}` : null;
+    },
+    animalDe: (tabla, id) => (['pesajes', 'sanidad', 'eventos', 'problemas'].includes(tabla)
+      ? db.prepare(`SELECT animal_id FROM ${tabla} WHERE id = ?`).get(id)?.animal_id ?? null : null),
+    // Lo último primero. Con animal, solo lo de ese animal.
+    historial: ({ animal = null, limite = 2000 } = {}) => db.prepare(`SELECT id, cuando, quien, perfil, que, animal_id, caravanas FROM registro
+      ${animal ? 'WHERE animal_id = ?' : ''} ORDER BY cuando DESC, id DESC LIMIT ?`).all(...(animal ? [animal] : []), limite),
 
     // Todo el contenido, tabla por tabla. Sin orden fijo, dos copias iguales parecerían distintas.
     // conCargas agrega los números de las cargas ya aplicadas en los últimos 90 días, para no repetirlas.

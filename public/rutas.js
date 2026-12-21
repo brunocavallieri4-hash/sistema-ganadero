@@ -4,6 +4,7 @@ import { ErrorDeDatos, LISTAS } from './rodeo.js';
 // Cada acción recibe (rodeo, id, dato) y no espera nada: en la nube se puede repetir entera si otro dispositivo guardó primero.
 const CON_DATOS = true;
 const RUTAS = [
+  ['GET', /^\/api\/historial$/, (rodeo) => rodeo.historial()],
   ['GET', /^\/api\/listas$/, (rodeo) => ({ ...LISTAS, ubicaciones: rodeo.ubicaciones(), metas: rodeo.metas(), productos: rodeo.productos() })],
   ['POST', /^\/api\/sanidad$/, (rodeo, _, dato) => rodeo.registrarSanidad(dato), CON_DATOS],
   ['DELETE', /^\/api\/sanidad\/(\d+)$/, (rodeo, id) => rodeo.quitarSanidad(id)],
@@ -39,11 +40,60 @@ export function buscarRuta(metodo, camino) {
 }
 
 // Una carga hecha en un dispositivo: { id, dia, metodo, camino, dato }.
-export function aplicarOperacion(rodeo, { id, dia, metodo, camino, dato }) {
+// quien: { nombre, perfil }. Queda anotado en el historial junto con qué se hizo y cuándo.
+export function aplicarOperacion(rodeo, { id, dia, metodo, camino, dato, quien }) {
   const ruta = metodo !== 'GET' && buscarRuta(metodo, `/api/${camino}`);
   if (!ruta) throw new ErrorDeDatos('Esta versión del sistema no reconoce la carga.', 404);
   if (ruta.conDatos && (!dato || typeof dato !== 'object' || Array.isArray(dato))) throw new ErrorDeDatos('La carga está incompleta.');
-  return rodeo.aplicar({ id, dia }, () => ruta.hacer(rodeo, dato));
+  // Se describe antes de hacerlo: después, lo borrado ya no se encuentra.
+  const nota = quien && describir(rodeo, metodo, camino, dato ?? {});
+  return rodeo.aplicar({ id, dia }, () => ruta.hacer(rodeo, dato), nota && ((hecho) => ({
+    quien: quien.nombre, perfil: quien.perfil, que: nota.que,
+    animal_id: nota.animal ?? (camino === 'animales' ? hecho?.id ?? null : null),
+    caravanas: nota.caravanas ?? (camino === 'animales' ? String(hecho?.caravana ?? dato?.caravana ?? '') : ''),
+  })));
+}
+
+// Cómo figura cada perfil en el historial.
+export const quienDe = (empresa) => (empresa?.admin ? { nombre: 'Administrador', perfil: 'admin' }
+  : empresa?.rol === 'simple' ? { nombre: empresa.usuario?.nombre ?? 'Empleado', perfil: 'simple' } : { nombre: 'Dueño', perfil: 'general' });
+
+// Qué se hizo, en palabras, y sobre qué animales.
+function describir(rodeo, metodo, camino, d) {
+  const n = (v) => Number(v);
+  const deAnimales = (ids) => {
+    const lista = (Array.isArray(ids) ? ids : []).map((i) => rodeo.caravanaDe(n(i))).filter(Boolean);
+    const caravanas = lista.slice(0, 6).join(', ') + (lista.length > 6 ? ` y ${lista.length - 6} más` : '');
+    return { animal: lista.length === 1 ? n(ids[0]) : null, caravanas, cuantos: lista.length };
+  };
+  const uno = (id) => ({ animal: n(id), caravanas: rodeo.caravanaDe(n(id)) ?? '' });
+  const deFila = (tabla, id) => { const a = rodeo.animalDe(tabla, n(id)); return a ? uno(a) : {}; };
+  const plural = (c) => (c === 1 ? '' : ` a ${c} animales`);
+  let m;
+  if (metodo === 'POST' && camino === 'animales') return { que: `Cargó ${d.tipo ? `un${/a$/.test(d.tipo) ? 'a' : ''} ${String(d.tipo).toLowerCase()}` : 'un animal'}` };
+  if ((m = /^animales\/(\d+)$/.exec(camino))) {
+    if (metodo === 'DELETE') return { que: 'Borró la ficha (cargada por error)', ...uno(m[1]) };
+    const campos = Object.keys(d).filter((c) => !['campo', 'potrero'].includes(c));
+    return { que: campos.length ? `Editó: ${campos.join(', ').replaceAll('_', ' ')}` : `Movió a ${d.campo} / ${d.potrero}`, ...uno(m[1]) };
+  }
+  if ((m = /^animales\/(\d+)\/baja$/.exec(camino))) return { que: metodo === 'DELETE' ? 'Lo volvió al stock' : `Dio de baja: ${d.motivo === 'error' ? 'cargado por error' : d.motivo}`, ...uno(m[1]) };
+  if ((m = /^animales\/(\d+)\/pesajes$/.exec(camino))) return { que: `Pesó: ${d.kilos} kg`, ...uno(m[1]) };
+  if ((m = /^animales\/(\d+)\/problemas$/.exec(camino))) return { que: `Anotó un problema: ${d.problema}`, ...uno(m[1]) };
+  if ((m = /^pesajes\/(\d+)$/.exec(camino))) return { que: 'Borró un pesaje', ...deFila('pesajes', m[1]) };
+  if ((m = /^sanidad\/(\d+)$/.exec(camino))) return { que: 'Borró un registro de sanidad', ...deFila('sanidad', m[1]) };
+  if ((m = /^eventos\/(\d+)$/.exec(camino))) return { que: 'Borró un tacto o servicio', ...deFila('eventos', m[1]) };
+  if ((m = /^problemas\/(\d+)\/resolver$/.exec(camino))) return { que: 'Marcó un problema como resuelto', ...deFila('problemas', m[1]) };
+  if ((m = /^problemas\/(\d+)$/.exec(camino))) return { que: 'Borró un problema', ...deFila('problemas', m[1]) };
+  if (camino === 'sanidad') { const a = deAnimales(d.ids); return { que: `Sanidad: ${[d.tratamiento, d.producto].filter(Boolean).join(' ')}${plural(a.cuantos)}`, ...a }; }
+  if (camino === 'eventos') {
+    const a = deAnimales(d.ids);
+    return { que: d.tipo === 'Tacto' ? `Tacto: ${d.resultado}${d.resultado === 'Preñada' && d.meses ? ` de ${d.meses} meses` : ''}${plural(a.cuantos)}` : `${d.tipo}${d.metodo ? ` (${d.metodo})` : ''}${plural(a.cuantos)}`, ...a };
+  }
+  if (camino === 'pases') { const a = deAnimales(d.ids); return { que: `Pasó a ${d.etapa}${plural(a.cuantos)}`, ...a }; }
+  if (camino === 'potreros') return { que: `${metodo === 'DELETE' ? 'Quitó' : 'Agregó'} el potrero ${d.campo} / ${d.potrero}` };
+  if (camino === 'metas') return { que: `Cambió la meta de ${d.etapa}${d.kilos ? `: ${d.kilos} kg` : ' (la quitó)'}` };
+  if (camino === 'calculadora') return { que: 'Cambió valores de la calculadora' };
+  return { que: `${metodo} ${camino}` };
 }
 
 // Lo que puede hacer un empleado (usuario simple): ver y cargar, nunca cambiar ni borrar lo que ya está.
@@ -57,7 +107,8 @@ const DEL_EMPLEADO = [
 ];
 export const NO_PERMITIDO = 'Tu usuario es de empleado: no puede hacer esto. Pedíselo al dueño del campo.';
 export function permitido(rol, metodo, camino) {
-  if (rol !== 'simple' || metodo === 'GET') return true;
   const c = camino.replace(/^\/?(api\/)?/, '');
+  if (rol !== 'simple') return true;
+  if (metodo === 'GET') return !/^historial/.test(c); // el historial lo ve el dueño
   return DEL_EMPLEADO.some(([m, patron]) => m === metodo && patron.test(c));
 }

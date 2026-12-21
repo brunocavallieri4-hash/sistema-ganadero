@@ -37,10 +37,16 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
 ## Usuarios
 
-- **Administrador**: quien tiene el código maestro. En "Administrar clientes" crea códigos de alta, suspende cuentas, da contraseñas nuevas y, con "Entrar", abre el campo de cualquier cliente con todo el acceso (arriba dice "Admin").
-- **General**: el dueño del campo, con la contraseña de la empresa. Ve y cambia todo su campo, y maneja sus empleados en "Equipo".
-- **Simple**: cada empleado. El dueño lo agrega en "Equipo" y el sistema le arma una contraseña, que se muestra una sola vez. Entra con el nombre de la empresa y esa contraseña, con o sin guiones. Ve una versión corta: buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas, los campos ni los costos; el sistema lo controla en cada pedido, también en lo cargado sin señal.
-- Darle una contraseña nueva o quitar a un empleado lo deja afuera al momento, en todos sus dispositivos. Lo que ya cargó queda.
+- **Administrador**: solo quien tiene el código maestro (`CODIGO_ALTA`, en Vercel). En "Administrar clientes" crea códigos de alta, suspende cuentas, da contraseñas nuevas y, con "Entrar", abre el campo de cualquier cliente con todo el acceso (arriba dice "Admin").
+- Al entrar a una empresa, con su contraseña, se elige el perfil:
+  - **Dueño** (general): todo el campo.
+  - **Empleado** (simple): pone su nombre, sin contraseña propia. Ve una versión corta: buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas, los campos, los costos ni el historial; el sistema lo controla en cada pedido, también en lo cargado sin señal.
+- Cada dispositivo recuerda el último perfil y nombre con que se entró.
+
+## Historial
+
+- Cada cambio queda anotado con quién lo hizo (Dueño, Administrador o el nombre del empleado), qué hizo, sobre qué animales, qué día y a qué hora. Lo cargado sin señal figura con la hora en que se cargó, aunque se suba después.
+- El dueño lo ve en "Historial", con filtros por persona y por día, y en la ficha de cada animal. Se guarda en GitHub con el resto de los datos (`registro.md`).
 
 ## Reproducción, recría y engorde
 

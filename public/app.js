@@ -16,7 +16,8 @@ let etapaActual = ''; // sistema en el que se está trabajando; vacío es todo e
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
 // El empleado (usuario simple) ve una versión corta: buscar, cargar, pesar, tacto, sanidad y problemas.
 const esSimple = () => empresa?.rol === 'simple';
-const SOLO_DUENIO = new Set(['stock', 'bajas', 'campos', 'costos', 'precios', 'editar', 'equipo']);
+const SOLO_DUENIO = new Set(['stock', 'bajas', 'campos', 'costos', 'precios', 'editar', 'historial']);
+const PERFIL_GUARDADO = 'rodeo-perfil'; // este dispositivo recuerda con qué perfil y nombre se entró la última vez
 
 export { api };
 
@@ -738,6 +739,7 @@ function pintarFicha(a) {
         </section>
       </div>
     </div>
+    ${a.historial?.length ? `<section class="seccion" data-solo="general"><h2>Historial</h2><ul class="lista historial">${a.historial.map((h) => `<li><span class="hora">${new Date(h.cuando).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}<br>${horaDe(h.cuando)}</span><div>${etiquetaQuien(h)} ${esc(h.que)}</div></li>`).join('')}</ul></section>` : ''}
     ${deBaja ? '' : `<div class="zona-baja"><p class="tenue">¿Se vendió, murió o se cargó por error?</p><button class="peligro" id="abrir-baja">Dar de baja</button></div>`}
     <dialog aria-labelledby="dlg-titulo"><h2 id="dlg-titulo"></h2><p id="dlg-texto"></p>${cajaError}
       <div class="acciones"><button id="dlg-si" class="peligro"></button><button id="dlg-no">Cancelar</button></div></dialog>
@@ -1069,6 +1071,12 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
         <div class="campo"><label for="clave">Contraseña</label>
           <input id="clave" name="clave" type="password" required maxlength="200" ${crear ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>
           ${crear ? '<small>Mínimo 8 caracteres.</small>' : ''}</div>
+        ${crear ? '' : `<fieldset class="botonera" id="c-perfil"><legend>Entrar como</legend><div class="opciones">
+          <label><input type="radio" name="perfil" value="general" required>Dueño</label>
+          <label><input type="radio" name="perfil" value="simple" required>Empleado</label></div>
+          <small id="perfil-ayuda" class="tenue"></small></fieldset>
+        <div class="campo" id="c-empleado" hidden><label for="empleado">Tu nombre</label><input id="empleado" name="empleado" maxlength="40" autocomplete="nickname">
+          <small>Queda anotado en cada cosa que cargues.</small></div>`}
         ${crear ? '<div class="campo"><label for="repetida">Repetir contraseña</label><input id="repetida" type="password" required maxlength="200" autocomplete="new-password"></div>' : ''}
         ${crear && pideCodigo ? '<div class="campo"><label for="codigo">Código de alta</label><input id="codigo" name="codigo" type="password" required maxlength="200" autocomplete="off"><small>Te lo da quien administra el sistema. Sirve una sola vez.</small></div>' : ''}
         ${cajaError}
@@ -1086,8 +1094,22 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
       `${cargasTexto(cuantas)} de ${esc(nombre)} en este dispositivo`).join('. ')}. Entrá con esa empresa para subirlas.</p>`);
   });
   if (hayEmpresas) $('#cambiar').onclick = () => verIngreso(!crear, true, pideCodigo);
+  if (!crear) {
+    const previo = JSON.parse(localStorage.getItem(PERFIL_GUARDADO) ?? '{}');
+    const ajustarPerfil = () => {
+      const empleado = vista.querySelector('[name="perfil"][value="simple"]').checked;
+      $('#c-empleado').hidden = !empleado;
+      $('#empleado').required = empleado;
+      $('#perfil-ayuda').textContent = empleado ? 'Versión simple: buscar, cargar, pesar, tacto, sanidad y problemas.' : 'Todo el campo.';
+    };
+    vista.querySelector(`[name="perfil"][value="${previo.perfil === 'simple' ? 'simple' : 'general'}"]`).checked = true;
+    $('#empleado').value = previo.empleado ?? '';
+    vista.querySelectorAll('[name="perfil"]').forEach((r) => { r.onchange = ajustarPerfil; });
+    ajustarPerfil();
+  }
   alEnviar($('form', vista), async (f) => {
     if (crear && f.get('clave') !== $('#repetida').value) throw new Error('Las contraseñas no coinciden.');
+    if (!crear) localStorage.setItem(PERFIL_GUARDADO, JSON.stringify({ perfil: f.get('perfil'), empleado: f.get('empleado') ?? '' }));
     await api(crear ? 'empresas' : 'sesion', 'POST', Object.fromEntries(f));
     // Recargar deja la pantalla sin ningún dato de otra empresa.
     location.hash = '#/';
@@ -1104,46 +1126,36 @@ $('#salir').onclick = async () => {
   } catch (e) { avisar(e.message); }
 };
 
-/* ---------- Equipo: los empleados del campo ---------- */
+/* ---------- Historial: quién hizo cada cambio, qué día y a qué hora ---------- */
 
-async function verEquipo(nuevo) {
-  const equipo = await api('equipo');
-  const mensaje = nuevo && `Hola ${nuevo.nombre}. Para entrar a Rodeo: ${location.origin} — Empresa: ${empresa.nombre} — Contraseña: ${nuevo.clave}`;
+const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+const diaDe = (ms) => new Date(ms).toLocaleDateString('sv-SE');
+const PERFILES = { general: 'Dueño', simple: 'Empleado', admin: 'Administrador' };
+const etiquetaQuien = (h) => `<span class="quien" data-perfil="${esc(h.perfil)}">${esc(h.quien)}</span>`;
+
+async function verHistorial() {
+  const todo = await api('historial');
+  const personas = [...new Set(todo.map((h) => h.quien))].sort((a, b) => a.localeCompare(b, 'es'));
   vista.innerHTML = `
-    <div class="cabecera"><h1>Equipo</h1></div>
-    <p class="tenue">Cada empleado entra con el nombre de la empresa y su propia contraseña. Ve una versión simple de Rodeo:
-      buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas o los costos.</p>
-    ${nuevo ? `<section class="seccion codigo-nuevo"><h2>Contraseña de ${esc(nuevo.nombre)}</h2>
-      <p class="codigo">${esc(nuevo.clave)}</p>
-      <p>Pasásela ahora: no se vuelve a mostrar. Entra con la empresa <strong>${esc(empresa.nombre)}</strong> y esta contraseña, con o sin guiones.</p>
-      <div class="acciones"><button class="principal" id="copiar">Copiar mensaje para enviar</button></div></section>` : ''}
-    <section class="seccion"><h2>Empleado nuevo</h2>
-      <form class="seccion" id="sumar">
-        <div class="linea-form"><div class="campo"><label for="u-nombre">Nombre</label><input id="u-nombre" name="nombre" required minlength="2" maxlength="40" autocomplete="off"></div>
-        <button${nuevo ? '' : ' class="principal"'}>Agregar</button></div>${cajaError}
-      </form></section>
-    <section class="seccion"><h2>Empleados</h2>
-      ${equipo.length ? `<ul class="lista">${equipo.map((u) => `<li><div><strong>${esc(u.nombre)}</strong>${u.creado ? `<br><span class="tenue">Desde el ${new Date(u.creado).toLocaleDateString('es-AR')}</span>` : ''}</div>
-        <div class="acciones"><button data-renovar="${u.id}" aria-label="Contraseña nueva para ${esc(u.nombre)}">Contraseña nueva</button>
-        <button class="peligro" data-quitar-usuario="${u.id}" data-nombre="${esc(u.nombre)}">Quitar</button></div></li>`).join('')}</ul>`
-        : '<p class="tenue">Todavía no agregaste ninguno.</p>'}</section>`;
-  if (nuevo) $('#copiar').onclick = async () => {
-    try { await navigator.clipboard.writeText(mensaje); avisar('Mensaje copiado'); } catch { prompt('Copiá el mensaje:', mensaje); }
+    <div class="cabecera"><h1>Historial</h1></div>
+    <p class="tenue">Cada cambio, con quién lo hizo, qué día y a qué hora. Lo cargado sin señal figura con la hora en que se cargó.</p>
+    ${todo.length ? `<div class="filtros" role="group" aria-label="Filtros">
+      <div class="campo"><label for="h-quien">Quién</label><select id="h-quien"><option value="">Todos</option>${personas.map((p) => `<option>${esc(p)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="h-dia">Día</label><input id="h-dia" type="date" max="${dentroDe(0)}"></div>
+    </div><div id="h-lista" class="seccion"></div>` : '<div class="vacio"><p>Todavía no hay cambios registrados. Desde ahora, cada carga queda anotada acá.</p></div>'}`;
+  if (!todo.length) return;
+  const pintar = () => {
+    const quien = $('#h-quien').value, dia = $('#h-dia').value;
+    const lista = todo.filter((h) => (!quien || h.quien === quien) && (!dia || diaDe(h.cuando) === dia));
+    const porDia = Map.groupBy(lista, (h) => diaDe(h.cuando));
+    $('#h-lista').innerHTML = lista.length ? [...porDia].map(([d, hs]) => `<section class="seccion"><h2>${new Date(`${d}T12:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+      <ul class="lista historial">${hs.map((h) => `<li><span class="hora">${horaDe(h.cuando)}</span><div>${etiquetaQuien(h)} ${esc(h.que)}${
+        h.caravanas ? `<br>${h.animal_id ? `<a href="#/animal/${h.animal_id}">${esc(h.caravanas)}</a>` : `<span class="tenue">${esc(h.caravanas)}</span>`}` : ''}</div></li>`).join('')}</ul></section>`).join('')
+      : '<div class="vacio"><p>No hay cambios con esos filtros.</p></div>';
   };
-  alEnviar($('#sumar'), async (f) => verEquipo(await api('equipo', 'POST', Object.fromEntries(f))));
-  vista.querySelectorAll('[data-renovar]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm('La contraseña que tiene ahora deja de servir y, si había entrado, queda afuera. ¿Seguir?')) return;
-      try { await verEquipo(await api(`equipo/${b.dataset.renovar}/clave`, 'POST', {})); } catch (e) { avisar(e.message); }
-    };
-  });
-  vista.querySelectorAll('[data-quitar-usuario]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm(`¿Quitar a ${b.dataset.nombre}? No va a poder entrar más. Lo que cargó queda.`)) return;
-      try { await api(`equipo/${b.dataset.quitarUsuario}`, 'DELETE'); await verEquipo(); avisar(`${b.dataset.nombre} ya no puede entrar`); } catch (e) { avisar(e.message); }
-    };
-  });
-  if (!nuevo) $('#u-nombre').focus();
+  $('#h-quien').onchange = pintar;
+  $('#h-dia').onchange = pintar;
+  pintar();
 }
 
 /* ---------- Clientes ---------- */
@@ -1314,7 +1326,7 @@ document.addEventListener('click', (ev) => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { equipo: 'Equipo', alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
+  document.title = { historial: 'Historial', alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
   // La ficha de un animal es parte del rodeo; pesar y tacto se abren desde el inicio.
   const seccion = { animal: 'stock', caravana: 'stock', editar: 'stock', pesar: 'inicio', tacto: 'inicio', costos: 'inicio', precios: 'inicio' }[ruta] ?? (ruta || 'inicio');
   document.querySelectorAll('[data-nav]').forEach((n) => {
@@ -1327,7 +1339,7 @@ async function navegar() {
     listas = await api('listas');
     window.scrollTo(0, 0);
     if (esSimple() && SOLO_DUENIO.has(ruta)) await verInicio();
-    else if (ruta === 'equipo') await verEquipo();
+    else if (ruta === 'historial') await verHistorial();
     else if (ruta === 'animal') await verFicha(parametro);
     else if (ruta === 'editar') await verFormulario(parametro);
     else if (ruta === 'alta') await verFormulario(null, parametro ? decodeURIComponent(parametro) : '');

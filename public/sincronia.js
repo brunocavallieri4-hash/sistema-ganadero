@@ -2,7 +2,7 @@
 // dispositivo, con las mismas reglas, y lo que se carga queda en una cola que se sube sola cuando vuelve la señal.
 // Todo se guarda en IndexedDB: sobrevive a cerrar el navegador y a apagar el teléfono.
 import { crearRodeo, hoy } from './rodeo.js';
-import { aplicarOperacion, buscarRuta, NO_PERMITIDO, permitido } from './rutas.js';
+import { aplicarOperacion, buscarRuta, NO_PERMITIDO, permitido, quienDe } from './rutas.js';
 
 const CADA = 20_000; // cada cuánto se prueba si volvió la señal
 const REFRESCO = 5 * 60_000; // cada cuánto se renueva la copia, con señal
@@ -173,7 +173,7 @@ async function pedir(camino, metodo = 'GET', dato, { espera = 10_000, encabezado
 let ultimo = 0;
 const nuevoNumero = () => (ultimo = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), ultimo + 100_000));
 
-const DIRECTOS = /^(sesion|empresas|respaldo|clientes.*|equipo.*)$/; // no tienen sentido sin el servidor
+const DIRECTOS = /^(sesion|empresas|respaldo|clientes.*)$/; // no tienen sentido sin el servidor
 
 export async function api(camino, metodo = 'GET', dato) {
   if (DIRECTOS.test(camino)) return pedir(camino, metodo, dato, { espera: 20_000 });
@@ -204,7 +204,8 @@ export async function api(camino, metodo = 'GET', dato) {
 
   // Un empleado no puede dejar en la cola algo que el sistema después le va a rechazar.
   if (!permitido(empresa?.rol, metodo, camino)) throw new Error(NO_PERMITIDO);
-  const carga = { id: nuevoNumero(), empresa: empresa.id, nombreEmpresa: empresa.nombre, dia: hoy(), metodo, camino, dato };
+  // Quién la hizo queda con la carga: si se sube más tarde, figura igual.
+  const carga = { id: nuevoNumero(), empresa: empresa.id, nombreEmpresa: empresa.nombre, dia: hoy(), metodo, camino, dato, quien: quienDe(empresa) };
   if (porRed()) {
     try {
       const r = await pedir(camino, metodo, dato, { espera: 20_000, encabezados: { 'X-Operacion': carga.id, 'X-Dia': carga.dia } });

@@ -5,7 +5,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { ErrorDeDatos, hoy } from './datos.js';
 import { excelDeStock } from './excel.js';
-import { aplicarOperacion, buscarRuta, NO_PERMITIDO, permitido } from './public/rutas.js';
+import { aplicarOperacion, buscarRuta, NO_PERMITIDO, permitido, quienDe } from './public/rutas.js';
 
 const RAIZ = import.meta.dirname;
 const ARCHIVOS = {
@@ -43,6 +43,16 @@ async function leerJson(req) {
   return dato;
 }
 
+// El nombre que viene del dispositivo es solo un rótulo: los permisos los decide la sesión.
+const quienValido = (q) => (q && typeof q.nombre === 'string' && q.nombre.trim().length >= 2 && ['general', 'simple', 'admin'].includes(q.perfil)
+  ? { nombre: q.nombre.trim().slice(0, 40), perfil: q.perfil } : null);
+
+// Un empleado no puede anotar algo como si lo hubiera hecho el dueño.
+const quienDeCarga = (q, empresa) => {
+  const v = quienValido(q);
+  return v && (empresa.rol !== 'simple' || v.perfil === 'simple') ? v : quienDe(empresa);
+};
+
 const COOKIE = 'rodeo_sesion';
 const DURACION_SESION = 12 * 60 * 60 * 1000;
 // En internet dura más: en el campo se pueden pasar días sin señal, y lo cargado se sube con la misma sesión.
@@ -65,7 +75,6 @@ function sesionesEnMemoria() {
     },
     cerrar: (token) => sesiones.delete(token),
     cerrarEmpresa(id) { for (const [t, s] of sesiones) if (s.empresa.id === id) sesiones.delete(t); },
-    cerrarUsuario(id, usuario) { for (const [t, s] of sesiones) if (s.empresa.id === id && s.empresa.usuario?.id === usuario) sesiones.delete(t); },
   };
 }
 
@@ -113,7 +122,13 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
     'POST /api/clientes/anular': paraAdministrar((dato) => cuentas.anularCodigo(dato.id)),
     'POST /api/clientes/entrar': paraAdministrar(async ({ id }, req, res) => abrirSesion(req, res, await cuentas.comoAdministrador(id))),
     'GET /api/sesion': async (req) => ({ empresa: await empresaDe(req), hayEmpresas: await cuentas.hayEmpresas(), pideCodigo: Boolean(internet) }),
-    'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),
+    'POST /api/sesion': async (req, res) => {
+      const dato = await leerJson(req);
+      const empleado = typeof dato.empleado === 'string' ? dato.empleado.trim().replace(/\s+/g, ' ') : '';
+      if (dato.perfil === 'simple' && (empleado.length < 2 || empleado.length > 40)) throw new ErrorDeDatos('Escribí tu nombre (entre 2 y 40 letras).');
+      const empresa = await cuentas.entrar(dato);
+      return abrirSesion(req, res, dato.perfil === 'simple' ? { ...empresa, rol: 'simple', usuario: { nombre: empleado } } : empresa);
+    },
     'POST /api/empresas': async (req, res) => {
       const dato = await leerJson(req);
       // En internet, sin código cualquiera podría crear cuentas. Vale el de un cliente o el maestro (CODIGO_ALTA).
@@ -158,19 +173,6 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
       if (esperada !== String(empresa.id)) throw new ErrorDeDatos('En otra pestaña se entró con otra empresa.', 401);
       const simple = empresa.rol === 'simple';
 
-      // Los empleados los maneja el dueño del campo.
-      if (camino.startsWith('/api/equipo')) {
-        if (simple) throw new ErrorDeDatos(NO_PERMITIDO, 403);
-        const uno = /^\/api\/equipo\/(\d+)(\/clave)?$/.exec(camino);
-        if (req.method === 'GET' && camino === '/api/equipo') return responder(200, await cuentas.equipo(empresa.id));
-        if (req.method === 'POST' && camino === '/api/equipo') return responder(200, await cuentas.agregarUsuario(empresa.id, (await leerJson(req)).nombre));
-        if (uno && (req.method === 'DELETE' && !uno[2] || req.method === 'POST' && uno[2])) {
-          const r = await (uno[2] ? cuentas.renovarUsuario(empresa.id, Number(uno[1])) : cuentas.quitarUsuario(empresa.id, Number(uno[1])));
-          await sesiones.cerrarUsuario?.(empresa.id, Number(uno[1])); // el que ya había entrado queda afuera
-          return responder(200, r);
-        }
-        throw new ErrorDeDatos('No encontrado.', 404);
-      }
       if (simple && ['/api/stock.xlsx', '/api/calculadora'].includes(camino)) throw new ErrorDeDatos(NO_PERMITIDO, 403);
 
       if (req.method === 'GET' && camino === '/api/stock.xlsx') {
@@ -209,7 +211,8 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
           resultados: await cuentas.usarRodeo(empresa.id, (rodeo) => operaciones.map((o) => {
             try {
               if (!permitido(empresa.rol, o?.metodo, String(o?.camino ?? ''))) throw new ErrorDeDatos(NO_PERMITIDO, 403);
-              aplicarOperacion(rodeo, o ?? {});
+              // Lo cargado sin señal lleva quién lo cargó en ese momento; si no, quien lo sube.
+              aplicarOperacion(rodeo, { ...o, quien: quienDeCarga(o?.quien, empresa) });
               return { ok: true };
             } catch (e) {
               if (!(e instanceof ErrorDeDatos)) console.error(e);
@@ -224,7 +227,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
         const dato = ruta.conDatos ? await leerJson(req) : null;
         const id = Number(req.headers['x-operacion']);
         return responder(200, await cuentas.usarRodeo(empresa.id, (rodeo) => (id && req.method !== 'GET'
-          ? aplicarOperacion(rodeo, { id, dia: req.headers['x-dia'], metodo: req.method, camino: camino.slice(5), dato })
+          ? aplicarOperacion(rodeo, { id, dia: req.headers['x-dia'], metodo: req.method, camino: camino.slice(5), dato, quien: quienDe(empresa) })
           : ruta.hacer(rodeo, dato))));
       }
       throw new ErrorDeDatos('No encontrado.', 404);
