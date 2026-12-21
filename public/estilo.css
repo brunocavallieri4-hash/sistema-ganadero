@@ -50,14 +50,12 @@ main:focus { outline: none; }
   font: 600 1.35rem/1 var(--titulos); letter-spacing: .01em; color: inherit; white-space: nowrap;
 }
 .sello-chapa {
-  width: 22px; height: 26px; flex: none; background: var(--caravana);
-  clip-path: polygon(24% 0, 76% 0, 100% 38%, 100% 100%, 0 100%, 0 38%);
-  -webkit-mask: radial-gradient(circle at 50% 24%, transparent 3.2px, #000 3.7px);
-          mask: radial-gradient(circle at 50% 24%, transparent 3.2px, #000 3.7px);
-  border-radius: 0 0 4px 4px;
+  width: 22px; height: 24px; flex: none; background: var(--caravana);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 1 28 30'%3E%3Cpath fill-rule='evenodd' d='M11.5 1h9l3 10H27a3 3 0 0 1 3 3v13a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V14a3 3 0 0 1 3-3h3.5z M17.9 5.5a1.9 1.9 0 1 0-3.8 0a1.9 1.9 0 1 0 3.8 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 1 28 30'%3E%3Cpath fill-rule='evenodd' d='M11.5 1h9l3 10H27a3 3 0 0 1 3 3v13a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V14a3 3 0 0 1 3-3h3.5z M17.9 5.5a1.9 1.9 0 1 0-3.8 0a1.9 1.9 0 1 0 3.8 0z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .sello-grande { font-size: 1.6rem; gap: 12px; margin-bottom: 8px; }
-.sello-grande .sello-chapa { width: 30px; height: 36px; }
+.sello-grande .sello-chapa { width: 32px; height: 35px; }
 
 /* ---------- Barra ---------- */
 .barra {
@@ -259,12 +257,13 @@ tbody tr { transition: background-color .1s; }
 a.chapa:hover { text-decoration: underline; text-decoration-color: currentColor; }
 .etiqueta { display: grid; justify-items: center; width: max-content; max-width: 100%; filter: drop-shadow(0 0 1px rgb(0 0 0 / .4)) drop-shadow(0 8px 12px rgb(27 50 20 / .18)); }
 .etiqueta::before {
-  content: ''; width: 72px; height: 44px; margin-bottom: -1px;
-  background: radial-gradient(circle at 50% 18px, var(--fondo) 0 7px, var(--chapa) 7.5px);
-  clip-path: polygon(18% 0, 82% 0, 100% 100%, 0 100%);
+  /* El mismo cuello con agujero que el logo y los íconos, a escala. */
+  content: ''; width: 92px; aspect-ratio: 15 / 10; margin-bottom: -1px; background: var(--chapa);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='8.5 1 15 10' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M11.5 1h9l3 10h-15z M17.9 5.5a1.9 1.9 0 1 0-3.8 0a1.9 1.9 0 1 0 3.8 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='8.5 1 15 10' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M11.5 1h9l3 10h-15z M17.9 5.5a1.9 1.9 0 1 0-3.8 0a1.9 1.9 0 1 0 3.8 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .etiqueta h1 {
-  background: var(--chapa); color: var(--chapa-tinta); border-radius: 12px 12px 8px 8px; padding: 18px 26px 16px;
+  background: var(--chapa); color: var(--chapa-tinta); border-radius: 14px 14px 18px 18px; padding: 18px 26px 16px;
   font: 600 clamp(2rem, 8vw, 3.6rem)/1 var(--numeros); min-width: 170px; max-width: 100%; text-align: center; overflow-wrap: anywhere;
 }
 .problema { color: var(--alerta); font-weight: 600; }
