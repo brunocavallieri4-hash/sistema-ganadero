@@ -3,7 +3,7 @@ import UIKit
 import WebKit
 
 let INICIO = URL(string: "https://sistema-ganadero-three.vercel.app/")!
-let MONTE = UIColor(red: 0x17 / 255, green: 0x28 / 255, blue: 0x1d / 255, alpha: 1)
+let MONTE = UIColor(red: 0x1b / 255, green: 0x32 / 255, blue: 0x14 / 255, alpha: 1)
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {

@@ -16,7 +16,9 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
   - **Android:** abrí la página en Chrome y tocá **Instalar** en el cartel de abajo.
   - **iPhone o iPad:** abrila en Safari, tocá **Compartir** y **Agregar a inicio**. Después abrí Rodeo desde el ícono y entrá ahí una vez, con señal: no comparte los datos con Safari. Si no se instala, Safari puede borrar los datos después de unos días sin usarlo.
 - **Qué funciona:** buscar, cargar, editar, mover, pesar, tacto, sanidad, bajas, campos y la calculadora, con las mismas reglas de siempre. Para entrar, crear empresas y bajar el Excel hace falta señal.
-- **Subida:** lo cargado queda en el dispositivo y se sube solo cuando vuelve la señal, con el sistema abierto. Si lo cerraste, se sube al volver a abrirlo. Una franja amarilla muestra cuántas cargas faltan.
+- **Subida:** lo cargado queda en el dispositivo y se sube solo cuando vuelve la señal. Una franja amarilla muestra cuántas cargas faltan.
+  - **Android y computadora (Chrome o Edge):** se sube aunque hayas cerrado Rodeo. Si el teléfono ahorra batería, puede tardar unos minutos.
+  - **iPhone:** con Rodeo cerrado no se puede (Apple no lo permite). Se sube al volver a abrirlo con señal.
 - **Si dos dispositivos cambian lo mismo:** al editar un animal se mandan solo los datos modificados. Si los dos cambiaron el mismo dato, queda el último que sube.
 - **Si una carga ya no corresponde** (por ejemplo, otro vendió ese animal), queda en "Cargas por subir" con el motivo, para reintentar o descartar. Las demás suben igual.
 - Cada carga conserva el día en que se hizo, según el reloj del dispositivo.

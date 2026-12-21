@@ -226,11 +226,17 @@ export async function api(camino, metodo = 'GET', dato) {
   const resultado = aplicarOperacion(rodeo, carga);
   try {
     await guardarCargas([{ ...carga, texto, estado: 'pendiente' }]);
+    subirEnSegundoPlano();
   } catch {
     reconstruir();
     throw new Error('No se pudo guardar en este dispositivo. Puede que no tenga espacio: liberá un poco y probá de nuevo.');
   }
   return resultado;
+}
+
+// Pide al navegador que suba la cola apenas haya señal, aunque Rodeo esté cerrado (ver sw.js).
+function subirEnSegundoPlano() {
+  navigator.serviceWorker?.ready.then((r) => r.sync?.register('rodeo-subir')).catch(() => {});
 }
 
 function perderSenal() {
@@ -295,6 +301,7 @@ function programarBase() {
 export async function reintentar(ids) {
   await guardarCargas(ids.map((id) => ({ ...cargas.get(id), estado: 'pendiente', error: undefined })));
   if (rodeo) reconstruir();
+  subirEnSegundoPlano();
   return sincronizar();
 }
 export async function descartar(id) {
@@ -358,7 +365,7 @@ export async function abrir() {
       a.getAllKeys().onsuccess = (ev) => { for (const k of ev.target.result) if (k !== empresa.id) a.delete(k); };
     });
     listo = leerTodo();
-    listo.catch(console.error).then(sincronizar);
+    listo.catch(console.error).then(() => { if (hayPendientes()) subirEnSegundoPlano(); }).then(sincronizar);
     navigator.storage?.persist?.(); // pide que el navegador no borre los datos para hacer lugar
   } catch (e) {
     console.error('Este navegador no permite guardar datos: el sistema funciona solo con señal.', e);
@@ -369,7 +376,10 @@ export async function abrir() {
     if (!conSenal || hayPendientes() || !base || Date.now() - base.cuando > REFRESCO) sincronizar();
   }, CADA);
   window.addEventListener('online', sincronizar);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && (!conSenal || hayPendientes())) sincronizar(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && (!conSenal || hayPendientes())) sincronizar();
+    if (document.hidden && hayPendientes()) subirEnSegundoPlano(); // por si la cierran antes de que vuelva la señal
+  });
   return sesion;
 }
 

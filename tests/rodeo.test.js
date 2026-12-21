@@ -373,3 +373,53 @@ test('calculadora: guarda solo lo que cambia la empresa', () => {
   assert.throws(() => rodeo.ajustar({ clave: 'pesoVenta', valor: 5 }), /entre 100 y 900/);
   assert.throws(() => rodeo.ajustar({ clave: 'toString', valor: 5 }), /no es de la calculadora/);
 });
+
+test('el ternero al pie puede llevar la caravana de su madre, y solo él', () => {
+  const madre = rodeo.crear(vaca('A10', { color_caravana: 'Rojo' }));
+  const ternero = (extra) => vaca('A10', { color_caravana: 'Rojo', tipo: 'Ternero', sexo: 'Macho', ...extra });
+  // Sin cargarla como madre, sigue siendo un repetido, con la ayuda para resolverlo.
+  assert.throws(() => rodeo.crear(ternero()), /Si es la madre de este ternero, cargala como madre/);
+  const hijo = rodeo.crear(ternero({ madre: 'A10' }));
+  const mellizo = rodeo.crear(ternero({ madre: 'A10 (Rojo)', sexo: 'Hembra' }));
+  assert.equal(hijo.madre.id, madre.id);
+  assert.deepEqual(rodeo.ficha(madre.id).hijos.map((h) => h.id).sort(), [hijo.id, mellizo.id].sort());
+  // Ningún otro animal puede repetirla.
+  assert.throws(() => rodeo.crear(vaca('A10', { color_caravana: 'Rojo' })), /Ya hay un animal/);
+  const otra = rodeo.crear(vaca('B5', { color_caravana: 'Rojo' }));
+  assert.throws(() => rodeo.crear(ternero({ madre: 'B5' })), /Ya hay un animal con la caravana A10/);
+  assert.throws(() => rodeo.editar(otra.id, { caravana: 'A10' }), /Ya hay un animal/);
+  // La madre sigue siendo la única que se puede elegir como madre con ese número.
+  assert.equal(rodeo.crear(vaca('C1', { tipo: 'Ternero', sexo: 'Macho', madre: 'A10' })).madre.id, madre.id);
+  // Para dejar de ser ternero necesita su propia caravana; la madre no puede dejar de ser vaca.
+  assert.throws(() => rodeo.editar(hijo.id, { tipo: 'Novillito' }), /cargale primero su propia caravana/);
+  assert.throws(() => rodeo.editar(madre.id, { tipo: 'Vaquillona' }), /tiene hijos registrados|cambiale primero la caravana al ternero/);
+  rodeo.editar(hijo.id, { caravana: 'A11', tipo: 'Novillito' });
+  // Sin la madre, no puede tomar su número.
+  assert.throws(() => rodeo.editar(mellizo.id, { madre: '' }), /Ya hay un animal/);
+  // También al pasar de sistema, que cambia el tipo: el que comparte caravana no se deja pasar.
+  rodeo.editar(mellizo.id, { madre: 'A10' });
+  assert.throws(() => rodeo.pasar({ ids: [mellizo.id], etapa: 'Recría', actualizarTipo: true }), /cargale primero su propia caravana/);
+  assert.equal(rodeo.ficha(mellizo.id).tipo, 'Ternero');
+  assert.equal(rodeo.listar().filter((a) => a.caravana === 'A10').length, 2);
+});
+
+test('una base que no dejaba repetir la caravana de la madre se actualiza', () => {
+  const dir = join(carpeta, 'con-unico');
+  mkdirSync(dir);
+  const db = new DatabaseSync(join(dir, 'ganado.db'));
+  db.exec(`CREATE TABLE animales (id INTEGER PRIMARY KEY, caravana TEXT NOT NULL, color_caravana TEXT, tipo TEXT NOT NULL,
+      sexo TEXT NOT NULL, color TEXT NOT NULL, raza TEXT NOT NULL, campo TEXT NOT NULL, potrero TEXT NOT NULL,
+      origen TEXT NOT NULL DEFAULT '', fecha_compra TEXT, fecha_nacimiento TEXT, peso_nacer REAL,
+      madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL, padre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
+      etapa TEXT NOT NULL DEFAULT 'Reproducción', baja_motivo TEXT, baja_fecha TEXT, baja_kilos REAL,
+      UNIQUE (caravana, color_caravana));
+    INSERT INTO animales (id, caravana, color_caravana, tipo, sexo, color, raza, campo, potrero) VALUES (1, '7', 'Azul', 'Vaca', 'Hembra', 'Negro', 'Criolla', 'Montes', 'Río');`);
+  db.close();
+  const viejo = abrirRodeo(dir);
+  try {
+    viejo.agregarPotrero({ campo: 'Montes', potrero: 'Río' });
+    assert.equal(readdirSync(join(dir, 'respaldos')).filter((n) => n.startsWith('antes-de-actualizar')).length, 1);
+    const t = viejo.crear(vaca('7', { color_caravana: 'Azul', tipo: 'Ternero', sexo: 'Hembra', madre: '7' }));
+    assert.equal(t.madre.id, 1);
+  } finally { viejo.cerrar(); }
+});

@@ -67,7 +67,7 @@ const cajaError = '<p class="error" role="alert" hidden></p>';
 
 const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.color_caravana ?? 'Sin color')}</span>`;
 // Mismo formato que entiende el servidor para elegir entre números repetidos.
-const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') : '');
+const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') + (a.tipo === 'Ternero' ? ' · ternero' : '') : '');
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
 export const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });

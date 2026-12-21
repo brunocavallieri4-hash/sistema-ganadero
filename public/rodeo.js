@@ -50,6 +50,7 @@ const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza',
 const TABLAS = ['animales', 'problemas', 'potreros', 'pesajes', 'pases', 'eventos', 'sanidad', 'ajustes', 'metas'];
 
 // El número se puede repetir con otro color: los dos juntos identifican al animal.
+// Única excepción: el ternero al pie que lleva la caravana de su madre (lo controla validar).
 const TABLA_ANIMALES = `(
   id INTEGER PRIMARY KEY,
   caravana TEXT NOT NULL,
@@ -69,8 +70,7 @@ const TABLA_ANIMALES = `(
   etapa TEXT NOT NULL DEFAULT 'Reproducción',
   baja_motivo TEXT,
   baja_fecha TEXT,
-  baja_kilos REAL,
-  UNIQUE (caravana, color_caravana)
+  baja_kilos REAL
 )`;
 
 export class ErrorDeDatos extends Error {
@@ -193,7 +193,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     const tiene = db.prepare(`SELECT name FROM pragma_table_info('${tabla}')`).all().map((c) => c.name);
     return Object.entries(columnas).filter(([c]) => !tiene.includes(c)).map(([c, tipo]) => `ALTER TABLE ${tabla} ADD COLUMN ${c} ${tipo};`);
   });
-  const numeroUnico = /caravana TEXT NOT NULL UNIQUE/.test(
+  // Versiones anteriores no dejaban repetir la caravana, ni la de la madre en su ternero.
+  const numeroUnico = /caravana TEXT NOT NULL UNIQUE|UNIQUE \(caravana, color_caravana\)/.test(
     db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'animales'").get().sql);
   if (faltan.length || numeroUnico) {
     if (db.prepare('SELECT 1 FROM animales LIMIT 1').get()) antesDeActualizar();
@@ -217,7 +218,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     }
     db.exec('PRAGMA foreign_keys = ON');
   }
-  db.exec(`CREATE INDEX IF NOT EXISTS animales_madre ON animales(madre_id);
+  db.exec(`CREATE INDEX IF NOT EXISTS animales_caravana ON animales(caravana);
+    CREATE INDEX IF NOT EXISTS animales_madre ON animales(madre_id);
     CREATE INDEX IF NOT EXISTS animales_padre ON animales(padre_id)`);
 
   // Mientras se aplica una operación hecha en un dispositivo, valen su día y sus números:
@@ -279,6 +281,32 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     return existentes.find((e) => e.localeCompare(v, 'es', { sensitivity: 'base' }) === 0) ?? v;
   }
 
+  // Uno sin color cargado podría ser el mismo: no convive con otro de igual número.
+  // Se permite que una madre y sus terneros al pie compartan número y color.
+  function revisarRepetida(a, previo) {
+    const iguales = porCaravana(a.caravana).filter((x) => x.id !== previo?.id
+      && (x.color_caravana === a.color_caravana || !x.color_caravana || !a.color_caravana));
+    if (!iguales.length) return;
+    const grupo = [...iguales, { ...a, id: previo?.id }];
+    const deSuMadre = (m) => m.id && grupo.every((x) => x === m || (x.tipo === 'Ternero' && x.madre_id === m.id));
+    if (a.color_caravana && iguales.every((x) => x.color_caravana === a.color_caravana) && grupo.some(deSuMadre)) return;
+
+    const madre = iguales.find((x) => x.id === a.madre_id) ?? iguales.find((x) => x.id === previo?.madre_id);
+    if (madre && previo?.tipo === 'Ternero' && a.tipo !== 'Ternero') {
+      throw new ErrorDeDatos(`Lleva la caravana de su madre ${nombrar(madre)}. Para pasarlo a ${a.tipo}, cargale primero su propia caravana.`, 409);
+    }
+    const hijos = iguales.filter((x) => x.madre_id === previo?.id);
+    if (hijos.length && !TIPOS_MADRE.includes(a.tipo)) {
+      throw new ErrorDeDatos(`Su ternero lleva la misma caravana. Para cambiarle el tipo a ${a.tipo}, cambiale primero la caravana al ternero.`, 409);
+    }
+    const repetido = iguales[0];
+    const ayuda = !repetido.color_caravana ? ' Cargale primero el color para poder repetir el número.'
+      : a.tipo === 'Ternero' && TIPOS_MADRE.includes(repetido.tipo)
+        ? ' Si es la madre de este ternero, cargala como madre y puede llevar la misma caravana.' : '';
+    throw new ErrorDeDatos(`Ya hay un animal con la caravana ${nombrar(repetido)}${
+      repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.${ayuda}`, 409);
+  }
+
   // Valida el animal completo. `previo` es null en un alta.
   function validar(entrada, previo) {
     const dato = { ...(previo ?? {}), ...entrada };
@@ -290,14 +318,6 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     // Los animales cargados antes de que existiera este dato se pueden mover sin completarlo.
     a.color_caravana = previo && !('color_caravana' in entrada) ? previo.color_caravana
       : elegir(dato.color_caravana, LISTAS.coloresCaravana, 'el color de la caravana');
-    // Uno sin color cargado podría ser el mismo: no convive con otro de igual número.
-    const repetido = porCaravana(a.caravana).find((x) => x.id !== previo?.id
-      && (x.color_caravana === a.color_caravana || !x.color_caravana || !a.color_caravana));
-    if (repetido) {
-      throw new ErrorDeDatos(`Ya hay un animal con la caravana ${nombrar(repetido)}${
-        repetido.baja_motivo ? `, dado de baja por ${repetido.baja_motivo.toLowerCase()}` : ''}.${
-        repetido.color_caravana ? '' : ' Cargale primero el color para poder repetir el número.'}`, 409);
-    }
     // Después del alta, la etapa solo cambia con un pase, para que quede en la historia.
     a.etapa = previo ? previo.etapa : elegir(dato.etapa ?? LISTAS.etapas[0], LISTAS.etapas, 'el sistema');
     a.tipo = elegir(dato.tipo, LISTAS.tipos, 'el tipo');
@@ -334,6 +354,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
         throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser ${tipos.join(' o ')}.`);
       }
     }
+    revisarRepetida(a, previo);
     return a;
   }
 
@@ -639,6 +660,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
           if (a.etapa === destino) continue;
           const tipo = actualizarTipo && a.tipo === 'Ternero' && destino !== 'Reproducción'
             ? (a.sexo === 'Macho' ? 'Novillito' : 'Vaquillona') : a.tipo;
+          if (tipo !== a.tipo) revisarRepetida({ ...a, tipo }, a); // si lleva la caravana de la madre, necesita la suya
           db.prepare('UPDATE animales SET etapa = ?, tipo = ? WHERE id = ?').run(destino, tipo, a.id);
           db.prepare('INSERT INTO pases (id, animal_id, de, a, fecha) VALUES (?, ?, ?, ?, ?)').run(nuevoId(), a.id, a.etapa, destino, dia());
           pasados += 1;
