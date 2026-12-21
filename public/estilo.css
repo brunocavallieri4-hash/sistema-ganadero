@@ -376,3 +376,68 @@ dialog::backdrop { background: rgb(27 50 20 / .55); backdrop-filter: blur(2px); 
 .matriz thead th:not(:first-child) { width: 12%; }
 .campo small .enlace { min-height: 24px; padding: 0; }
 @media (max-width: 560px) { #detalle th, #detalle td { padding: 8px 6px; } #detalle .matriz th:first-child { min-width: 96px; } }
+
+/* ---------- Facilidad de uso (leyes de UX) ---------- */
+/* Íconos de la barra: solo en el celular, donde la barra va abajo, al alcance del pulgar. */
+.barra nav svg { display: none; }
+.barra nav a > span { display: contents; }
+
+/* Para hacer: lo pendiente va primero, que es lo que se recuerda y lo que importa. */
+.para-hacer { background: var(--papel); border: 1px solid var(--linea); border-left: 5px solid var(--caravana); border-radius: var(--radio-grande); padding: 18px 20px; display: grid; gap: 10px; box-shadow: var(--sombra); }
+.para-hacer .lista li { padding-block: 10px; }
+.atajos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.atajos .boton { min-height: 64px; font-size: 1.05rem; border-radius: var(--radio-grande); box-shadow: var(--sombra); flex-direction: column; gap: 2px; white-space: normal; text-align: center; }
+.atajos .boton small { font-weight: 400; color: var(--tenue); font-size: .85rem; }
+.atajos .principal small { color: #e4eedb; }
+
+/* Filtros plegados: primero los animales, los filtros cuando hacen falta. */
+.caja-filtros > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--linea-fuerte); border-radius: var(--radio); background: var(--papel); list-style: none; }
+.caja-filtros > summary::-webkit-details-marker { display: none; }
+.caja-filtros > summary::before { content: '▸'; transition: transform .12s; }
+.caja-filtros[open] > summary::before { transform: rotate(90deg); }
+.caja-filtros[open] > summary { margin-bottom: 12px; }
+.caja-filtros .cuantos:not(:empty) { background: var(--caravana); color: var(--tinta); border-radius: 999px; padding: 1px 9px; font-size: .85rem; }
+
+/* Ficha: lo que se hace con el animal, a un toque. */
+.rapidas { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.rapidas button { min-height: 52px; }
+.zona-baja { border-top: 1px solid var(--linea); padding-top: 22px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.zona-baja p { margin: 0; }
+.resaltar { animation: resaltar 1.2s ease-out; }
+@keyframes resaltar { from { box-shadow: 0 0 0 4px var(--caravana); border-radius: var(--radio); } }
+
+/* Elegir con un toque en vez de abrir un desplegable. */
+.botonera { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
+.botonera legend { font-weight: 600; font-size: .95rem; padding: 0; margin-bottom: 6px; }
+.botonera .opciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.botonera label { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--linea-fuerte); border-radius: var(--radio); background: var(--papel); cursor: pointer; font-weight: 500; }
+.botonera input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.botonera label:has(:checked) { border-color: var(--potrero); background: var(--pasto); box-shadow: inset 0 0 0 2px var(--potrero); font-weight: 700; }
+.botonera label:has(:focus-visible) { outline: 3px solid rgb(59 123 44 / .4); outline-offset: 2px; }
+.botonera .muestra { width: 18px; height: 22px; background: var(--chapa); border-radius: 2px 2px 5px 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); flex: none; }
+.mas-datos > summary { cursor: pointer; font-weight: 600; color: var(--potrero-oscuro); min-height: 44px; display: flex; align-items: center; }
+.mas-datos[open] > summary { margin-bottom: 12px; }
+.mas-datos .grilla { margin-top: 4px; }
+
+@media (max-width: 700px) {
+  /* La barra de secciones abajo, como en las apps del celular. */
+  body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .barra nav {
+    position: fixed; inset: auto 0 0 0; z-index: 25; margin: 0; width: auto; overflow: visible; order: 9;
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 0;
+    background: var(--monte); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 20px -12px rgb(0 0 0 / .5);
+  }
+  .barra nav a { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; font-size: .78rem; border-radius: var(--radio); min-height: 56px; justify-content: center; }
+  .barra nav a[aria-current] { box-shadow: none; background: var(--monte-2); border-radius: var(--radio); color: #fff; }
+  .barra nav a[aria-current] svg { color: var(--caravana); }
+  .barra nav svg { display: block; }
+  .barra nav .largo { display: none; }
+  .barra nav .destacado svg { background: var(--caravana); color: var(--monte) !important; border-radius: 50%; padding: 3px; width: 30px; height: 30px; margin-block: -4px -1px; }
+  #aviso { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .seleccion { bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .ficha-cabecera .acciones { width: 100%; }
+}
+@media print { .barra nav, .rapidas, .zona-baja, .atajos, .para-hacer { display: none !important; } }
+.grilla .botonera { grid-column: 1 / -1; }
+.ficha .seccion, .ficha form, .rapidas ~ * section { scroll-margin-top: 90px; }
