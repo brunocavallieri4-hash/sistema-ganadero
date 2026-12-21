@@ -5,7 +5,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { ErrorDeDatos, hoy } from './datos.js';
 import { excelDeStock } from './excel.js';
-import { aplicarOperacion, buscarRuta } from './public/rutas.js';
+import { aplicarOperacion, buscarRuta, NO_PERMITIDO, permitido } from './public/rutas.js';
 
 const RAIZ = import.meta.dirname;
 const ARCHIVOS = {
@@ -65,6 +65,7 @@ function sesionesEnMemoria() {
     },
     cerrar: (token) => sesiones.delete(token),
     cerrarEmpresa(id) { for (const [t, s] of sesiones) if (s.empresa.id === id) sesiones.delete(t); },
+    cerrarUsuario(id, usuario) { for (const [t, s] of sesiones) if (s.empresa.id === id && s.empresa.usuario?.id === usuario) sesiones.delete(t); },
   };
 }
 
@@ -89,11 +90,11 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
 
   const esMaestro = (codigo) => timingSafeEqual(resumen(codigo), resumen(internet.codigoAlta));
   // La pantalla de clientes es solo para quien administra el sistema: cada pedido lleva el código maestro.
-  const paraAdministrar = (accion) => async (req) => {
+  const paraAdministrar = (accion) => async (req, res) => {
     const dato = await leerJson(req);
     if (!internet) throw new ErrorDeDatos('Los códigos de clientes se usan solo en la versión de internet.', 404);
     if (!esMaestro(dato.maestro)) throw new ErrorDeDatos('El código maestro no es correcto.', 403);
-    return accion(dato);
+    return accion(dato, req, res);
   };
 
   const publicas = {
@@ -110,6 +111,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
       return r;
     }),
     'POST /api/clientes/anular': paraAdministrar((dato) => cuentas.anularCodigo(dato.id)),
+    'POST /api/clientes/entrar': paraAdministrar(async ({ id }, req, res) => abrirSesion(req, res, await cuentas.comoAdministrador(id))),
     'GET /api/sesion': async (req) => ({ empresa: await empresaDe(req), hayEmpresas: await cuentas.hayEmpresas(), pideCodigo: Boolean(internet) }),
     'POST /api/sesion': async (req, res) => abrirSesion(req, res, await cuentas.entrar(await leerJson(req))),
     'POST /api/empresas': async (req, res) => {
@@ -154,6 +156,22 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
       // Si en otra pestaña se entró con otra empresa, esta no debe leer ni escribir en la equivocada.
       const esperada = req.headers['x-empresa'] ?? new URLSearchParams(consulta).get('empresa');
       if (esperada !== String(empresa.id)) throw new ErrorDeDatos('En otra pestaña se entró con otra empresa.', 401);
+      const simple = empresa.rol === 'simple';
+
+      // Los empleados los maneja el dueño del campo.
+      if (camino.startsWith('/api/equipo')) {
+        if (simple) throw new ErrorDeDatos(NO_PERMITIDO, 403);
+        const uno = /^\/api\/equipo\/(\d+)(\/clave)?$/.exec(camino);
+        if (req.method === 'GET' && camino === '/api/equipo') return responder(200, await cuentas.equipo(empresa.id));
+        if (req.method === 'POST' && camino === '/api/equipo') return responder(200, await cuentas.agregarUsuario(empresa.id, (await leerJson(req)).nombre));
+        if (uno && (req.method === 'DELETE' && !uno[2] || req.method === 'POST' && uno[2])) {
+          const r = await (uno[2] ? cuentas.renovarUsuario(empresa.id, Number(uno[1])) : cuentas.quitarUsuario(empresa.id, Number(uno[1])));
+          await sesiones.cerrarUsuario?.(empresa.id, Number(uno[1])); // el que ya había entrado queda afuera
+          return responder(200, r);
+        }
+        throw new ErrorDeDatos('No encontrado.', 404);
+      }
+      if (simple && ['/api/stock.xlsx', '/api/calculadora'].includes(camino)) throw new ErrorDeDatos(NO_PERMITIDO, 403);
 
       if (req.method === 'GET' && camino === '/api/stock.xlsx') {
         const nombre = `Stock ${empresa.nombre.replace(/[^\p{L}\p{N} .-]/gu, '').replace(/ +/g, ' ')} ${hoy()}.xlsx`;
@@ -190,6 +208,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
         return responder(200, {
           resultados: await cuentas.usarRodeo(empresa.id, (rodeo) => operaciones.map((o) => {
             try {
+              if (!permitido(empresa.rol, o?.metodo, String(o?.camino ?? ''))) throw new ErrorDeDatos(NO_PERMITIDO, 403);
               aplicarOperacion(rodeo, o ?? {});
               return { ok: true };
             } catch (e) {
@@ -200,6 +219,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
         });
       }
       const ruta = buscarRuta(req.method, camino);
+      if (ruta && !permitido(empresa.rol, req.method, camino)) throw new ErrorDeDatos(NO_PERMITIDO, 403);
       if (ruta) {
         const dato = ruta.conDatos ? await leerJson(req) : null;
         const id = Number(req.headers['x-operacion']);

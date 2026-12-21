@@ -45,3 +45,19 @@ export function aplicarOperacion(rodeo, { id, dia, metodo, camino, dato }) {
   if (ruta.conDatos && (!dato || typeof dato !== 'object' || Array.isArray(dato))) throw new ErrorDeDatos('La carga está incompleta.');
   return rodeo.aplicar({ id, dia }, () => ruta.hacer(rodeo, dato));
 }
+
+// Lo que puede hacer un empleado (usuario simple): ver y cargar, nunca cambiar ni borrar lo que ya está.
+// La usan el sistema, al recibir cada pedido, y el dispositivo, para no ofrecer lo que después se rechazaría.
+const DEL_EMPLEADO = [
+  ['POST', /^animales$/], // cargar un animal
+  ['POST', /^animales\/\d+\/pesajes$/], // pesar
+  ['POST', /^eventos$/], // tacto y servicio
+  ['POST', /^sanidad$/], // vacunas y tratamientos
+  ['POST', /^animales\/\d+\/problemas$/], // anotar un problema
+];
+export const NO_PERMITIDO = 'Tu usuario es de empleado: no puede hacer esto. Pedíselo al dueño del campo.';
+export function permitido(rol, metodo, camino) {
+  if (rol !== 'simple' || metodo === 'GET') return true;
+  const c = camino.replace(/^\/?(api\/)?/, '');
+  return DEL_EMPLEADO.some(([m, patron]) => m === metodo && patron.test(c));
+}

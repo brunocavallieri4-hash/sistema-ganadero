@@ -14,6 +14,9 @@ let listas;
 let filtros = {};
 let etapaActual = ''; // sistema en el que se está trabajando; vacío es todo el rodeo
 let ultimaCarga = {}; // se repite al cargar varios animales seguidos
+// El empleado (usuario simple) ve una versión corta: buscar, cargar, pesar, tacto, sanidad y problemas.
+const esSimple = () => empresa?.rol === 'simple';
+const SOLO_DUENIO = new Set(['stock', 'bajas', 'campos', 'costos', 'precios', 'editar', 'equipo']);
 
 export { api };
 
@@ -166,8 +169,30 @@ const faltanCampos = () => {
   return true;
 };
 
+async function verInicioSimple() {
+  const pesar = listas.etapas.filter(conPesos);
+  vista.innerHTML = `
+    <h1>Hola, ${esc(empresa.usuario.nombre)}</h1>
+    <form class="busqueda-grande" role="search" id="buscar-grande">
+      <label for="caravana-grande">Buscar un animal por su caravana</label>
+      <div><input id="caravana-grande" inputmode="text" autocomplete="off" maxlength="30" placeholder="N.º de caravana"><button class="principal">Buscar</button></div>
+    </form>
+    <nav class="atajos atajos-grandes" aria-label="Qué vas a hacer">
+      <a class="boton principal" href="#/alta">Cargar animal<small>Compra o nacimiento</small></a>
+      <a class="boton" href="#/tacto">Tacto<small>Preñada o vacía</small></a>
+      ${pesar.map((e) => `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar<small>${esc(e)}</small></a>`).join('')}
+    </nav>
+    <p class="tenue">Para vacunar o anotar un problema, buscá el animal y usá los botones de su ficha.</p>`;
+  $('#buscar-grande').onsubmit = (ev) => {
+    ev.preventDefault();
+    $('#buscar').value = $('#caravana-grande').value;
+    $('#buscador').requestSubmit();
+  };
+}
+
 async function verInicio() {
   if (faltanCampos()) return;
+  if (esSimple()) return verInicioSimple();
   const todos = await api('animales');
   const porHacer = sanidadPorHacer(todos);
   const textos = {
@@ -1079,6 +1104,48 @@ $('#salir').onclick = async () => {
   } catch (e) { avisar(e.message); }
 };
 
+/* ---------- Equipo: los empleados del campo ---------- */
+
+async function verEquipo(nuevo) {
+  const equipo = await api('equipo');
+  const mensaje = nuevo && `Hola ${nuevo.nombre}. Para entrar a Rodeo: ${location.origin} — Empresa: ${empresa.nombre} — Contraseña: ${nuevo.clave}`;
+  vista.innerHTML = `
+    <div class="cabecera"><h1>Equipo</h1></div>
+    <p class="tenue">Cada empleado entra con el nombre de la empresa y su propia contraseña. Ve una versión simple de Rodeo:
+      buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas o los costos.</p>
+    ${nuevo ? `<section class="seccion codigo-nuevo"><h2>Contraseña de ${esc(nuevo.nombre)}</h2>
+      <p class="codigo">${esc(nuevo.clave)}</p>
+      <p>Pasásela ahora: no se vuelve a mostrar. Entra con la empresa <strong>${esc(empresa.nombre)}</strong> y esta contraseña, con o sin guiones.</p>
+      <div class="acciones"><button class="principal" id="copiar">Copiar mensaje para enviar</button></div></section>` : ''}
+    <section class="seccion"><h2>Empleado nuevo</h2>
+      <form class="seccion" id="sumar">
+        <div class="linea-form"><div class="campo"><label for="u-nombre">Nombre</label><input id="u-nombre" name="nombre" required minlength="2" maxlength="40" autocomplete="off"></div>
+        <button${nuevo ? '' : ' class="principal"'}>Agregar</button></div>${cajaError}
+      </form></section>
+    <section class="seccion"><h2>Empleados</h2>
+      ${equipo.length ? `<ul class="lista">${equipo.map((u) => `<li><div><strong>${esc(u.nombre)}</strong>${u.creado ? `<br><span class="tenue">Desde el ${new Date(u.creado).toLocaleDateString('es-AR')}</span>` : ''}</div>
+        <div class="acciones"><button data-renovar="${u.id}" aria-label="Contraseña nueva para ${esc(u.nombre)}">Contraseña nueva</button>
+        <button class="peligro" data-quitar-usuario="${u.id}" data-nombre="${esc(u.nombre)}">Quitar</button></div></li>`).join('')}</ul>`
+        : '<p class="tenue">Todavía no agregaste ninguno.</p>'}</section>`;
+  if (nuevo) $('#copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(mensaje); avisar('Mensaje copiado'); } catch { prompt('Copiá el mensaje:', mensaje); }
+  };
+  alEnviar($('#sumar'), async (f) => verEquipo(await api('equipo', 'POST', Object.fromEntries(f))));
+  vista.querySelectorAll('[data-renovar]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('La contraseña que tiene ahora deja de servir y, si había entrado, queda afuera. ¿Seguir?')) return;
+      try { await verEquipo(await api(`equipo/${b.dataset.renovar}/clave`, 'POST', {})); } catch (e) { avisar(e.message); }
+    };
+  });
+  vista.querySelectorAll('[data-quitar-usuario]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(`¿Quitar a ${b.dataset.nombre}? No va a poder entrar más. Lo que cargó queda.`)) return;
+      try { await api(`equipo/${b.dataset.quitarUsuario}`, 'DELETE'); await verEquipo(); avisar(`${b.dataset.nombre} ya no puede entrar`); } catch (e) { avisar(e.message); }
+    };
+  });
+  if (!nuevo) $('#u-nombre').focus();
+}
+
 /* ---------- Clientes ---------- */
 
 // El código maestro queda solo en la memoria de esta página: al cerrarla hay que volver a ponerlo.
@@ -1129,7 +1196,8 @@ async function verClientes({ nuevo, renovada } = {}) {
       <ul class="lista">${empresas.map((e) => `<li><div><strong>${esc(e.nombre)}</strong><br>${
         e.suspendida ? `<span class="problema">Suspendida desde el ${dia(e.suspendida)}</span>` : `<span class="tenue">${e.sinActivar ? 'Sin activar' : e.propia ? 'Tu empresa' : 'Activa'}</span>`}</div><div class="acciones">${
         e.sinActivar ? '' : `<button class="enlace" data-renovar="${e.id}">Contraseña nueva</button>`}${
-        e.propia || e.sinActivar ? '' : `<button data-suspender="${e.id}">${e.suspendida ? 'Reactivar' : 'Suspender'}</button>`}</div></li>`).join('')}</ul></section>` : ''}
+        e.propia || e.sinActivar ? '' : `<button data-suspender="${e.id}">${e.suspendida ? 'Reactivar' : 'Suspender'}</button>`}${
+        e.sinActivar || e.suspendida ? '' : `<button class="principal" data-entrar="${e.id}" aria-label="Entrar al campo de ${esc(e.nombre)}">Entrar</button>`}</div></li>`).join('')}</ul></section>` : ''}
     <section class="seccion"><h2>Códigos generados</h2>
       ${codigos.length ? `<ul class="lista">${codigos.map((c) => `<li><div><strong>${esc(c.cliente)}</strong><br>${
         c.usado ? `<span>Creó la empresa ${esc(c.empresa ?? '')} el ${dia(c.usado)}</span>`
@@ -1146,6 +1214,17 @@ async function verClientes({ nuevo, renovada } = {}) {
     } catch { prompt('Copiá el mensaje:', mensaje); }
   };
   alEnviar($('#generar'), async () => verClientes({ nuevo: await api('clientes', 'POST', { maestro, cliente: $('#cliente').value }) }));
+  // Quien administra entra al campo del cliente con todo el acceso, como si fuera el dueño.
+  vista.querySelectorAll('[data-entrar]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api('clientes/entrar', 'POST', { maestro, id: Number(b.dataset.entrar) });
+        location.hash = '#/';
+        location.reload();
+      } catch (x) { avisar(x.message); b.disabled = false; }
+    };
+  });
   vista.querySelectorAll('[data-suspender]').forEach((b) => {
     b.onclick = async () => {
       const e = empresas.find((x) => x.id === Number(b.dataset.suspender));
@@ -1235,7 +1314,7 @@ document.addEventListener('click', (ev) => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
+  document.title = { equipo: 'Equipo', alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
   // La ficha de un animal es parte del rodeo; pesar y tacto se abren desde el inicio.
   const seccion = { animal: 'stock', caravana: 'stock', editar: 'stock', pesar: 'inicio', tacto: 'inicio', costos: 'inicio', precios: 'inicio' }[ruta] ?? (ruta || 'inicio');
   document.querySelectorAll('[data-nav]').forEach((n) => {
@@ -1247,7 +1326,9 @@ async function navegar() {
     if (ruta === 'clientes') return await verClientes();
     listas = await api('listas');
     window.scrollTo(0, 0);
-    if (ruta === 'animal') await verFicha(parametro);
+    if (esSimple() && SOLO_DUENIO.has(ruta)) await verInicio();
+    else if (ruta === 'equipo') await verEquipo();
+    else if (ruta === 'animal') await verFicha(parametro);
     else if (ruta === 'editar') await verFormulario(parametro);
     else if (ruta === 'alta') await verFormulario(null, parametro ? decodeURIComponent(parametro) : '');
     else if (ruta === 'caravana') await verRepetidas(decodeURIComponent(parametro));
@@ -1272,6 +1353,13 @@ $('#buscador').addEventListener('submit', async (ev) => {
   try {
     // También encuentra animales vendidos o muertos.
     const exactos = (await Promise.all([api('animales'), api('bajas')])).flat().filter((a) => a.caravana === c);
+    if (!exactos.length && esSimple()) {
+      // El empleado no tiene la lista del rodeo: se le ofrece cargarlo.
+      $('#buscar').value = '';
+      vista.innerHTML = `<div class="vacio"><p>No hay ningún animal con la caravana <strong>${esc(c)}</strong>.</p>
+        <div class="acciones"><a class="boton principal" href="#/alta/${encodeURIComponent(c)}">Cargar la caravana ${esc(c)}</a><a class="boton" href="#/">Volver</a></div></div>`;
+      return;
+    }
     const destino = exactos.length > 1 ? `#/caravana/${encodeURIComponent(c)}` : exactos.length ? `#/animal/${exactos[0].id}` : '#/stock';
     if (exactos.length) $('#buscar').value = '';
     else filtros = { caravana: c };
@@ -1311,8 +1399,11 @@ async function iniciar() {
     return verIngreso(!sesion.hayEmpresas || Boolean(sesion.pideCodigo && codigoDelEnlace()), sesion.hayEmpresas, sesion.pideCodigo);
   }
   empresa = sesion.empresa;
-  $('#empresa').textContent = empresa.nombre;
-  $('#empresa').title = empresa.nombre;
+  document.body.dataset.rol = esSimple() ? 'simple' : 'general';
+  const quien = esSimple() ? `${empresa.usuario.nombre} · ${empresa.nombre}` : empresa.nombre;
+  $('#empresa').textContent = quien;
+  $('#empresa').title = empresa.admin ? `${quien}: entraste como administrador` : quien;
+  if (empresa.admin) $('#empresa').insertAdjacentHTML('beforebegin', '<span class="admin" title="Entraste con el código maestro">Admin</span>');
   $('.barra').hidden = false;
   window.addEventListener('hashchange', navegar);
   let faltaban = 0;

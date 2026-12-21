@@ -28,6 +28,9 @@ const resumirCodigo = (v) => createHash('sha256').update(String(v ?? '').toUpper
 
 const COLUMNAS_CUENTA = ['id', 'nombre', 'identificador', 'sal', 'clave', 'suspendida', 'serie'];
 const COLUMNAS_CODIGO = ['id', 'cliente', 'codigo', 'vence', 'usado', 'empresa_id'];
+const COLUMNAS_USUARIO = ['id', 'empresa_id', 'nombre', 'sal', 'clave', 'serie', 'creado'];
+// Quién entra: el dueño de la empresa ve todo su campo; un empleado, una versión simple para cargar.
+export const ROLES = { general: 'general', simple: 'simple' };
 
 export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
   mkdirSync(carpeta, { recursive: true });
@@ -46,6 +49,15 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
     vence INTEGER NOT NULL,
     usado INTEGER,
     empresa_id INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL,
+    sal BLOB NOT NULL,
+    clave BLOB NOT NULL,
+    serie INTEGER NOT NULL DEFAULT 1,
+    creado INTEGER
   )`);
   // Las cuentas creadas antes no tienen estas columnas.
   const columnas = db.prepare('PRAGMA table_info(empresas)').all().map((c) => c.name);
@@ -60,6 +72,11 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
   // Sin contraseña: datos que ya están en GitHub y esperan que el dueño active su cuenta.
   const hayEmpresas = () => Boolean(db.prepare('SELECT 1 FROM empresas WHERE length(clave) > 0').get());
   const ponerClave = db.prepare('UPDATE empresas SET sal = ?, clave = ?, serie = serie + 1 WHERE id = ?');
+  const empleado = (empresaId, id) => {
+    const u = db.prepare('SELECT * FROM usuarios WHERE id = ? AND empresa_id = ?').get(Number(id) || 0, empresaId);
+    if (!u) throw new ErrorDeDatos('Ese empleado no existe.', 404);
+    return u;
+  };
 
   function rodeoDe(id) {
     if (!rodeos.has(id)) rodeos.set(id, abrirRodeo(join(carpeta, 'empresas', String(id))));
@@ -81,8 +98,12 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
         filas: db.prepare('SELECT id, nombre, identificador, lower(hex(sal)) AS sal, lower(hex(clave)) AS clave, suspendida, serie FROM empresas ORDER BY id').all(),
       },
       codigos: { columnas: COLUMNAS_CODIGO, filas: db.prepare('SELECT * FROM codigos_alta ORDER BY id').all() },
+      usuarios: {
+        columnas: COLUMNAS_USUARIO,
+        filas: db.prepare('SELECT id, empresa_id, nombre, lower(hex(sal)) AS sal, lower(hex(clave)) AS clave, serie, creado FROM usuarios ORDER BY id').all(),
+      },
     }),
-    cargar({ empresas, codigos }) {
+    cargar({ empresas, codigos, usuarios = [] }) {
       const e = db.prepare(`INSERT INTO empresas (${COLUMNAS_CUENTA}) VALUES (?, ?, ?, ?, ?, ?, ?)`);
       for (const f of empresas) {
         e.run(Number(f.id), f.nombre, f.identificador ?? identificar(f.nombre), Buffer.from(f.sal ?? '', 'hex'), Buffer.from(f.clave ?? '', 'hex'),
@@ -90,6 +111,57 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
       }
       const c = db.prepare(`INSERT INTO codigos_alta (${COLUMNAS_CODIGO}) VALUES (?, ?, ?, ?, ?, ?)`);
       for (const f of codigos) c.run(...COLUMNAS_CODIGO.map((x) => f[x]));
+      const u = db.prepare(`INSERT INTO usuarios (${COLUMNAS_USUARIO}) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      for (const f of usuarios) {
+        u.run(Number(f.id), Number(f.empresa_id), f.nombre, Buffer.from(f.sal ?? '', 'hex'), Buffer.from(f.clave ?? '', 'hex'), Number(f.serie ?? 1), f.creado ? Number(f.creado) : null);
+      }
+    },
+
+    // --- Empleados: entran con el nombre de la empresa y su propia contraseña ---
+    equipo: (empresaId) => db.prepare('SELECT id, nombre, creado FROM usuarios WHERE empresa_id = ? ORDER BY nombre').all(empresaId),
+
+    // La contraseña la arma el sistema: así no se repite con otra y no hay que inventarla. Se muestra una sola vez.
+    async agregarUsuario(empresaId, nombre) {
+      const n = limpiar(nombre);
+      if (n.length < 2 || n.length > 40) throw new ErrorDeDatos('El nombre tiene que tener entre 2 y 40 caracteres.');
+      if (db.prepare('SELECT 1 FROM usuarios WHERE empresa_id = ? AND lower(nombre) = lower(?)').get(empresaId, n)) {
+        throw new ErrorDeDatos(`Ya hay un empleado que se llama ${n}.`, 409);
+      }
+      if (db.prepare('SELECT count(*) AS n FROM usuarios WHERE empresa_id = ?').get(empresaId).n >= 30) throw new ErrorDeDatos('Se pueden tener hasta 30 empleados.', 409);
+      const clave = nuevoCodigo(), sal = randomBytes(16);
+      const id = Number(db.prepare('INSERT INTO usuarios (empresa_id, nombre, sal, clave, creado) VALUES (?, ?, ?, ?, ?)')
+        .run(empresaId, n, sal, await cifrar(clave, sal), Date.now()).lastInsertRowid);
+      return { id, nombre: n, clave };
+    },
+    async renovarUsuario(empresaId, id) {
+      const u = empleado(empresaId, id);
+      const clave = nuevoCodigo(), sal = randomBytes(16);
+      db.prepare('UPDATE usuarios SET sal = ?, clave = ?, serie = serie + 1 WHERE id = ?').run(sal, await cifrar(clave, sal), u.id);
+      return { id: u.id, nombre: u.nombre, clave };
+    },
+    quitarUsuario(empresaId, id) {
+      const u = empleado(empresaId, id);
+      db.prepare('DELETE FROM usuarios WHERE id = ?').run(u.id);
+      return { ok: true };
+    },
+
+    // Para firmar una sesión, y para saber después si sigue valiendo.
+    series: (id, usuario) => ({
+      serie: db.prepare('SELECT serie FROM empresas WHERE id = ? AND suspendida IS NULL').get(id)?.serie ?? null,
+      serieUsuario: usuario ? db.prepare('SELECT serie FROM usuarios WHERE id = ? AND empresa_id = ?').get(usuario, id)?.serie ?? null : null,
+    }),
+    vigente({ id, serie, usuario, serieUsuario, admin }) {
+      const e = db.prepare('SELECT id, nombre, serie FROM empresas WHERE id = ? AND suspendida IS NULL').get(id);
+      if (!e || e.serie !== serie) return null;
+      if (!usuario) return { id: e.id, nombre: e.nombre, rol: ROLES.general, ...(admin && { admin: true }) };
+      const u = db.prepare('SELECT id, nombre, serie FROM usuarios WHERE id = ? AND empresa_id = ?').get(usuario, id);
+      return u && u.serie === serieUsuario ? { id: e.id, nombre: e.nombre, rol: ROLES.simple, usuario: { id: u.id, nombre: u.nombre } } : null;
+    },
+    // Quien administra el sistema entra al campo de un cliente con todo el acceso.
+    comoAdministrador(id) {
+      const e = db.prepare('SELECT id, nombre FROM empresas WHERE id = ? AND length(clave) > 0').get(Number(id) || 0);
+      if (!e) throw new ErrorDeDatos('Esa empresa no existe o todavía no está activada.', 404);
+      return { id: e.id, nombre: e.nombre, rol: ROLES.general, admin: true };
     },
     empresas: () => db.prepare('SELECT id, nombre FROM empresas ORDER BY id').all(),
 
@@ -143,7 +215,7 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
       const previa = buscar(n);
       if (previa && !previa.clave.length && !conCodigo) {
         ponerClave.run(sal, cifrada, previa.id);
-        return { id: previa.id, nombre: previa.nombre };
+        return { id: previa.id, nombre: previa.nombre, rol: ROLES.general };
       }
       if (previa) throw new ErrorDeDatos('Ya hay una empresa con ese nombre.', 409);
       const primera = ids().length === 0;
@@ -163,7 +235,7 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
           for (const potrero of potreros) rodeoDe(id).agregarPotrero({ campo, potrero });
         }
       }
-      return { id, nombre: n };
+      return { id, nombre: n, rol: ROLES.general };
     },
 
     async entrar({ nombre, clave }) {
@@ -173,8 +245,17 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
         throw new ErrorDeDatos('Demasiados intentos. Esperá un minuto y probá de nuevo.', 429);
       }
       const e = buscar(nombre);
-      const cifrada = await cifrar(typeof clave === 'string' ? clave.slice(0, 200) : '', e?.sal ?? Buffer.alloc(16));
-      if (!e?.clave.length || !timingSafeEqual(cifrada, e.clave)) {
+      const texto = typeof clave === 'string' ? clave.slice(0, 200) : '';
+      const cifrada = await cifrar(texto, e?.sal ?? Buffer.alloc(16));
+      let usuario = null;
+      if (e?.clave.length && !timingSafeEqual(cifrada, e.clave)) {
+        // Los códigos de empleado se pueden escribir con o sin guiones, en minúscula o mayúscula.
+        const codigo = texto.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(.{4})(.{4})(.{4})$/, '$1-$2-$3');
+        for (const u of db.prepare('SELECT * FROM usuarios WHERE empresa_id = ?').all(e.id)) {
+          if (timingSafeEqual(await cifrar(codigo, u.sal), u.clave)) { usuario = u; break; }
+        }
+      }
+      if (!e?.clave.length || (!usuario && !timingSafeEqual(cifrada, e.clave))) {
         if (e) {
           const vigente = intentos.get(quien);
           const n = vigente && Date.now() < vigente.hasta ? vigente.n + 1 : 1;
@@ -185,7 +266,8 @@ export function abrirCuentas(carpeta, { intentos = new Map() } = {}) {
       intentos.delete(quien);
       // Recién acá, con la contraseña bien puesta: un extraño no se entera de que está suspendida.
       if (e.suspendida) throw new ErrorDeDatos('La cuenta de esta empresa está suspendida. Comunicate con quien administra el sistema. Tus datos siguen guardados.', 403);
-      return { id: e.id, nombre: e.nombre };
+      return usuario ? { id: e.id, nombre: e.nombre, rol: ROLES.simple, usuario: { id: usuario.id, nombre: usuario.nombre } }
+        : { id: e.id, nombre: e.nombre, rol: ROLES.general };
     },
 
     async cambiarClave(nombre, clave) {

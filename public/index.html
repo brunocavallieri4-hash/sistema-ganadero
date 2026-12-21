@@ -15,17 +15,17 @@
     <a class="sello" href="#/" aria-label="Rodeo, ir al inicio"><span class="sello-chapa" aria-hidden="true"></span>Rodeo</a>
     <nav aria-label="Principal">
       <a href="#/" data-nav="inicio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Inicio</span></a>
-      <a href="#/stock" data-nav="stock"><svg aria-hidden="true" viewBox="-1 -1 34 34" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 1h9l3 10H27a3 3 0 0 1 3 3v13a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V14a3 3 0 0 1 3-3h3.5z"/><circle cx="16" cy="5.5" r="1.9"/></svg><span>Rodeo</span></a>
+      <a href="#/stock" data-nav="stock" data-solo="general"><svg aria-hidden="true" viewBox="-1 -1 34 34" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 1h9l3 10H27a3 3 0 0 1 3 3v13a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V14a3 3 0 0 1 3-3h3.5z"/><circle cx="16" cy="5.5" r="1.9"/></svg><span>Rodeo</span></a>
       <a href="#/alta" data-nav="alta" class="destacado"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Cargar<span class="largo"> animal</span></span></a>
-      <a href="#/bajas" data-nav="bajas"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Bajas</span></a>
-      <a href="#/campos" data-nav="campos"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l6-12 4 7 3-4 5 9z"/></svg><span>Campos</span></a>
+      <a href="#/bajas" data-nav="bajas" data-solo="general"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Bajas</span></a>
+      <a href="#/campos" data-nav="campos" data-solo="general"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l6-12 4 7 3-4 5 9z"/></svg><span>Campos</span></a>
     </nav>
     <form id="buscador" role="search">
       <label for="buscar" class="oculto">Buscar por número de caravana</label>
       <input id="buscar" type="search" placeholder="N.º de caravana" autocomplete="off" maxlength="30">
       <button>Buscar</button>
     </form>
-    <div class="cuenta"><span id="empresa"></span><button id="salir">Salir</button></div>
+    <div class="cuenta"><span id="empresa"></span><a href="#/equipo" id="ir-equipo" data-solo="general">Equipo</a><button id="salir">Salir</button></div>
   </header>
   <div id="conexion" role="status" hidden></div>
   <main id="vista" tabindex="-1"></main>

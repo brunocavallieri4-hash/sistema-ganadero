@@ -35,6 +35,13 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - ¿Olvidaste la contraseña? Doble clic en `Cambiar clave.cmd`.
 - La contraseña protege la pantalla, no los archivos: quien use esta computadora puede abrir la carpeta `datos` o cambiar una contraseña.
 
+## Usuarios
+
+- **Administrador**: quien tiene el código maestro. En "Administrar clientes" crea códigos de alta, suspende cuentas, da contraseñas nuevas y, con "Entrar", abre el campo de cualquier cliente con todo el acceso (arriba dice "Admin").
+- **General**: el dueño del campo, con la contraseña de la empresa. Ve y cambia todo su campo, y maneja sus empleados en "Equipo".
+- **Simple**: cada empleado. El dueño lo agrega en "Equipo" y el sistema le arma una contraseña, que se muestra una sola vez. Entra con el nombre de la empresa y esa contraseña, con o sin guiones. Ve una versión corta: buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas, los campos ni los costos; el sistema lo controla en cada pedido, también en lo cargado sin señal.
+- Darle una contraseña nueva o quitar a un empleado lo deja afuera al momento, en todos sus dispositivos. Lo que ya cargó queda.
+
 ## Reproducción, recría y engorde
 
 - El inicio muestra los tres sistemas. Es el mismo animal que los recorre: al pasarlo conserva su ficha, sus padres y sus pesajes, y en "Recorrido" queda la fecha de cada pase.
