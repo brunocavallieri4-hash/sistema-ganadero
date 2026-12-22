@@ -39,14 +39,14 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
 - **Administrador**: solo quien tiene el código maestro (`CODIGO_ALTA`, en Vercel). En "Administrar clientes" crea códigos de alta, suspende cuentas, da contraseñas nuevas y, con "Entrar", abre el campo de cualquier cliente con todo el acceso (arriba dice "Admin").
 - Al entrar a una empresa, con su contraseña, se elige el perfil:
-  - **Dueño** (general): todo el campo.
-  - **Empleado** (simple): pone su nombre, sin contraseña propia. Ve una versión corta: buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas, los campos, los costos ni el historial; el sistema lo controla en cada pedido, también en lo cargado sin señal.
+  - **General**: todo el campo.
+  - **Simplificado**: pone su nombre, sin contraseña propia. Ve una versión corta: buscar animales, cargar, pesar, tacto, sanidad y problemas. No puede cambiar ni borrar nada, ni ver el stock, las bajas, los campos, los costos ni el historial; el sistema lo controla en cada pedido, también en lo cargado sin señal.
 - Cada dispositivo recuerda el último perfil y nombre con que se entró.
 
 ## Historial
 
-- Cada cambio queda anotado con quién lo hizo (Dueño, Administrador o el nombre del empleado), qué hizo, sobre qué animales, qué día y a qué hora. Lo cargado sin señal figura con la hora en que se cargó, aunque se suba después.
-- El dueño lo ve en "Historial", con filtros por persona y por día, y en la ficha de cada animal. Se guarda en GitHub con el resto de los datos (`registro.md`).
+- Cada cambio queda anotado con quién lo hizo (General, Administrador o el nombre de quien entró con el perfil simplificado), qué hizo, sobre qué animales, qué día y a qué hora. Lo cargado sin señal figura con la hora en que se cargó, aunque se suba después.
+- Se ve con el perfil general en "Historial", con filtros por persona y por día, y en la ficha de cada animal. Se guarda en GitHub con el resto de los datos (`registro.md`).
 
 ## Reproducción, recría y engorde
 

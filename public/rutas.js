@@ -56,7 +56,7 @@ export function aplicarOperacion(rodeo, { id, dia, metodo, camino, dato, quien }
 
 // Cómo figura cada perfil en el historial.
 export const quienDe = (empresa) => (empresa?.admin ? { nombre: 'Administrador', perfil: 'admin' }
-  : empresa?.rol === 'simple' ? { nombre: empresa.usuario?.nombre ?? 'Empleado', perfil: 'simple' } : { nombre: 'Dueño', perfil: 'general' });
+  : empresa?.rol === 'simple' ? { nombre: empresa.usuario?.nombre ?? 'Simplificado', perfil: 'simple' } : { nombre: 'General', perfil: 'general' });
 
 // Qué se hizo, en palabras, y sobre qué animales.
 function describir(rodeo, metodo, camino, d) {
@@ -105,7 +105,7 @@ const DEL_EMPLEADO = [
   ['POST', /^sanidad$/], // vacunas y tratamientos
   ['POST', /^animales\/\d+\/problemas$/], // anotar un problema
 ];
-export const NO_PERMITIDO = 'Tu usuario es de empleado: no puede hacer esto. Pedíselo al dueño del campo.';
+export const NO_PERMITIDO = 'Con el perfil simplificado no se puede hacer esto. Entrá con el perfil general.';
 export function permitido(rol, metodo, camino) {
   const c = camino.replace(/^\/?(api\/)?/, '');
   if (rol !== 'simple') return true;

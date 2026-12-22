@@ -1072,8 +1072,8 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
           <input id="clave" name="clave" type="password" required maxlength="200" ${crear ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>
           ${crear ? '<small>Mínimo 8 caracteres.</small>' : ''}</div>
         ${crear ? '' : `<fieldset class="botonera" id="c-perfil"><legend>Entrar como</legend><div class="opciones">
-          <label><input type="radio" name="perfil" value="general" required>Dueño</label>
-          <label><input type="radio" name="perfil" value="simple" required>Empleado</label></div>
+          <label><input type="radio" name="perfil" value="general" required>General</label>
+          <label><input type="radio" name="perfil" value="simple" required>Simplificado</label></div>
           <small id="perfil-ayuda" class="tenue"></small></fieldset>
         <div class="campo" id="c-empleado" hidden><label for="empleado">Tu nombre</label><input id="empleado" name="empleado" maxlength="40" autocomplete="nickname">
           <small>Queda anotado en cada cosa que cargues.</small></div>`}
@@ -1100,7 +1100,7 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
       const empleado = vista.querySelector('[name="perfil"][value="simple"]').checked;
       $('#c-empleado').hidden = !empleado;
       $('#empleado').required = empleado;
-      $('#perfil-ayuda').textContent = empleado ? 'Versión simple: buscar, cargar, pesar, tacto, sanidad y problemas.' : 'Todo el campo.';
+      $('#perfil-ayuda').textContent = empleado ? 'Para el día a día: buscar, cargar, pesar, tacto, sanidad y problemas.' : 'Todo el campo.';
     };
     vista.querySelector(`[name="perfil"][value="${previo.perfil === 'simple' ? 'simple' : 'general'}"]`).checked = true;
     $('#empleado').value = previo.empleado ?? '';
@@ -1130,7 +1130,7 @@ $('#salir').onclick = async () => {
 
 const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
 const diaDe = (ms) => new Date(ms).toLocaleDateString('sv-SE');
-const PERFILES = { general: 'Dueño', simple: 'Empleado', admin: 'Administrador' };
+const PERFILES = { general: 'General', simple: 'Simplificado', admin: 'Administrador' };
 const etiquetaQuien = (h) => `<span class="quien" data-perfil="${esc(h.perfil)}">${esc(h.quien)}</span>`;
 
 async function verHistorial() {

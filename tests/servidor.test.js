@@ -257,20 +257,20 @@ test('perfiles: el empleado entra con la contraseña de la empresa y su nombre, 
     { id: hace * 1000 + 2, dia: '2026-12-01', metodo: 'DELETE', camino: `animales/${nuevo.cuerpo.id}` },
     { id: hace * 1000 + 3, dia: '2026-12-01', metodo: 'POST', camino: 'eventos', dato: { ids: [madre.id], tipo: 'Tacto', fecha: '2026-12-01', resultado: 'Vacía' }, quien: { nombre: 'Jefe', perfil: 'general' } }] });
   assert.deepEqual(resultados.map((x) => x.ok), [true, false, true], JSON.stringify(resultados));
-  assert.match(resultados[1].error, /empleado/);
+  assert.match(resultados[1].error, /simplificado/);
 
   // El dueño ve el historial: quién, qué, sobre qué animal y cuándo.
   await cargar(duenio, `animales/${madre.id}`, 'PUT', { campo: 'Montes', potrero: 'Río', raza: 'Criolla' });
   const historial = (await duenio('historial')).cuerpo;
   assert.deepEqual(historial.map((h) => [h.quien, h.perfil, h.que, h.caravanas]), [
-    ['Dueño', 'general', 'Editó: raza', 'M1 (Amarillo)'],
+    ['General', 'general', 'Editó: raza', 'M1 (Amarillo)'],
     ['Juan Pérez', 'simple', 'Sanidad: Vacuna Aftosa a 2 animales', 'M1 (Amarillo), E1 (Amarillo)'],
     ['Juan Pérez', 'simple', 'Pesó: 420 kg', 'M1 (Amarillo)'],
     ['Juan Pérez', 'simple', 'Cargó una vaca', 'E1'],
-    ['Dueño', 'general', 'Cargó una vaca', 'M1'],
+    ['General', 'general', 'Cargó una vaca', 'M1'],
     ['Juan Pérez', 'simple', 'Tacto: Vacía', 'M1 (Amarillo)'],
     ['Pedro', 'simple', 'Anotó un problema: Tratamiento especial', 'M1 (Amarillo)'],
-    ['Dueño', 'general', 'Agregó el potrero Montes / Río', ''],
+    ['General', 'general', 'Agregó el potrero Montes / Río', ''],
   ].filter(([, , que]) => que !== 'Agregó el potrero Montes / Río')); // el potrero se cargó sin número de carga
   const deTres = historial.find((h) => h.que === 'Tacto: Vacía');
   assert.ok(Math.abs(deTres.cuando - hace) < 5, 'la hora es la del momento de la carga, no la de la subida');
