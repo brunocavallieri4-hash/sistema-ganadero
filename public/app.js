@@ -1076,7 +1076,7 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
           <label><input type="radio" name="perfil" value="simple" required>Simplificado</label></div>
           <small id="perfil-ayuda" class="tenue"></small></fieldset>
         <div class="campo" id="c-empleado" hidden><label for="empleado">Tu nombre</label><input id="empleado" name="empleado" maxlength="40" autocomplete="nickname">
-          <small>Queda anotado en cada cosa que cargues.</small></div>`}
+</div>`}
         ${crear ? '<div class="campo"><label for="repetida">Repetir contraseña</label><input id="repetida" type="password" required maxlength="200" autocomplete="new-password"></div>' : ''}
         ${crear && pideCodigo ? '<div class="campo"><label for="codigo">Código de alta</label><input id="codigo" name="codigo" type="password" required maxlength="200" autocomplete="off"><small>Te lo da quien administra el sistema. Sirve una sola vez.</small></div>' : ''}
         ${cajaError}
