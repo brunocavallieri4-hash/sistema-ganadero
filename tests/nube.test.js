@@ -220,6 +220,7 @@ test('la entrada de Vercel atiende con dominio, código y secreto', async () => 
   const post = async (path, dato) => JSON.parse((await pedir(path, { metodo: 'POST', dato })).cuerpo);
   try {
     assert.equal((await pedir('/api/sesion', { host: 'otro.example' })).estado, 403);
+    for (const host of ['rodeoagro.com.ar', 'sistema-ganadero-three.vercel.app']) assert.equal((await pedir('/api/animales', { host })).estado, 401);
     assert.equal((await pedir('/api/animales')).estado, 401);
     assert.equal((await pedir('/api/diario')).estado, 401);
     assert.equal((await pedir('/api/diario', { Authorization: 'Bearer otro' })).estado, 401);

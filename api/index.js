@@ -8,16 +8,18 @@ import { crearNube } from '../nube.js';
 process.env.TZ = 'America/Argentina/Buenos_Aires';
 
 const { CODIGO_ALTA = '', CRON_SECRET = '', DOMINIO, GITHUB_DATOS_TOKEN, VERCEL_PROJECT_PRODUCTION_URL } = process.env;
+// La dirección vieja sigue atendiendo: hay teléfonos con la app instalada y cargas sin subir ahí.
+const PROPIOS = ['rodeoagro.com.ar', 'sistema-ganadero-three.vercel.app'];
+const dominio = [DOMINIO, VERCEL_PROJECT_PRODUCTION_URL, ...PROPIOS].filter(Boolean);
 const faltan = [
   !GITHUB_DATOS_TOKEN && 'GITHUB_DATOS_TOKEN',
   CODIGO_ALTA.length < 12 && 'CODIGO_ALTA (12 caracteres o más)',
   CRON_SECRET.length < 16 && 'CRON_SECRET (16 caracteres o más)',
-  !(DOMINIO || VERCEL_PROJECT_PRODUCTION_URL) && 'DOMINIO',
 ].filter(Boolean);
 
 const nube = faltan.length ? null : crearNube(abrirRepositorio(REPOSITORIO_DATOS, GITHUB_DATOS_TOKEN), { secreto: CRON_SECRET });
 const atender = nube && crearAtencion(nube.cuentas, {
-  internet: { dominio: DOMINIO || VERCEL_PROJECT_PRODUCTION_URL, codigoAlta: CODIGO_ALTA },
+  internet: { dominio, codigoAlta: CODIGO_ALTA },
   precios: nube.precios,
   sesiones: nube.sesiones,
 });

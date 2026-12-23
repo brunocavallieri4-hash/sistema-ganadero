@@ -26,7 +26,7 @@ Vercel no conserva los archivos que escribe el programa. Por eso los datos se gu
 4. Publicar: **Deployments**, en la última, **Redeploy**.
 5. Entrar por la dirección que termina en `.vercel.app` y crear tu empresa con el código maestro.
 
-Con un dominio propio, agregar también la variable `DOMINIO` (sin `https://`) y volver a publicar. El sistema atiende en una sola dirección; las de prueba que arma Vercel se rechazan a propósito.
+El sistema atiende en `rodeoagro.com.ar` y en la dirección vieja de Vercel (lista `PROPIOS` de `api/index.js`); las de prueba que arma Vercel se rechazan a propósito. Para sumar otro dominio: agregarlo en Vercel y en esa lista, o en la variable `DOMINIO` (sin `https://`), y volver a publicar.
 
 ## Pasar los datos de una computadora
 

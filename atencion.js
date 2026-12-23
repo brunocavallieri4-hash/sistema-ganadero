@@ -80,7 +80,7 @@ function sesionesEnMemoria() {
 
 // Las cuentas, las sesiones y los precios pueden responder al momento (local) o con espera (nube).
 export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null, precios = null, sesiones = sesionesEnMemoria() } = {}) {
-  // internet = { dominio, codigoAlta }: publicado con HTTPS. Sin eso, solo atiende a esta computadora.
+  // internet = { dominio, codigoAlta }: publicado con HTTPS. dominio puede ser una dirección o una lista. Sin eso, solo atiende a esta computadora.
   const leerToken = (req) => (req.headers.cookie ?? '').split(/;\s*/)
     .find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
   const ponerCookie = (res, valor, extra = '') =>
@@ -153,7 +153,7 @@ export function crearAtencion(cuentas, { estadoRespaldo = null, internet = null,
       // La plataforma consulta esta dirección para saber si el sistema está vivo.
       if (req.method === 'GET' && req.url === '/salud') return responder(200, { ok: true });
       const host = req.headers.host ?? '';
-      if (internet ? host !== internet.dominio : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
+      if (internet ? ![internet.dominio].flat().includes(host) : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
         throw new ErrorDeDatos('Dirección no permitida.', 403);
       }
       const [camino, consulta] = req.url.split('?');
