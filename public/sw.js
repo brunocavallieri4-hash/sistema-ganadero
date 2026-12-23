@@ -84,7 +84,7 @@ async function subirCola() {
         const r = await fetch('/api/operaciones', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Empresa': String(empresa) },
-          body: JSON.stringify({ operaciones: lote.map(({ id, dia, metodo, camino, dato }) => ({ id, dia, metodo, camino, dato })) }),
+          body: JSON.stringify({ operaciones: lote.map(({ id, dia, metodo, camino, dato, quien }) => ({ id, dia, metodo, camino, dato, quien })) }),
           signal: AbortSignal.timeout(60_000),
         });
         // Sesión vencida o se entró con otra empresa: quedan para cuando se abra Rodeo.

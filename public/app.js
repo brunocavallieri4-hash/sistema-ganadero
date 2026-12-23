@@ -1,5 +1,5 @@
 import { verCalculadora, verPrecios } from './calculadora.js';
-import { abrir, api, cargasDelDispositivo, descartar, escuchar, reintentar, salir, sincronizar, situacion } from './sincronia.js';
+import { abrir, api, cargasDelDispositivo, descartar, escuchar, reintentar, salir, sincronizar, situacion, subeCerrada } from './sincronia.js';
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
 export const vista = $('#vista');
@@ -1279,7 +1279,7 @@ function verConexion() {
   const { conSenal, vencida, subiendo, cuando, pendientes, rechazadas } = situacion();
   const franja = $('#conexion');
   const n = pendientes.length;
-  const porSubir = n ? ` <a href="#/pendientes">${cargasTexto(n)} por subir</a>.` : '';
+  const porSubir = n ? ` <a href="#/pendientes">${cargasTexto(n)} por subir</a>.${subeCerrada ? '' : ' Cuando tengas señal, abrí Rodeo para que suban.'}` : '';
   let texto = '';
   if (vencida) texto = `${n ? `Para subir ${cargasTexto(n)}, entrá` : 'Entrá'} de nuevo con tu contraseña. <button class="enlace" id="reingresar">Entrar</button>`;
   else if (subiendo && n) texto = `Subiendo ${cargasTexto(n)}…`;
@@ -1302,7 +1302,7 @@ function verPendientes() {
       <p>Suele pasar cuando otro dispositivo cambió antes ese animal. Corregí lo que haga falta y reintentá, o descartala y cargala de nuevo.</p>
       <ul class="lista">${rechazadas.map((c) => item(c, `<div class="acciones"><button data-reintentar="${c.id}">Reintentar</button><button class="enlace" data-descartar="${c.id}">Descartar</button></div>`)).join('')}</ul></section>` : ''}
     ${pendientes.length ? `<section class="seccion"><h2>Esperando señal</h2>
-      <p>Están guardadas en este dispositivo y se suben solas. No borres los datos del navegador hasta que suban.</p>
+      <p>${subeCerrada ? 'Están guardadas en este dispositivo y se suben solas.' : 'Están guardadas en este dispositivo. El iPhone no permite subirlas con la app cerrada: cuando tengas señal, abrí Rodeo y dejalo abierto hasta que este aviso desaparezca.'} No borres los datos del navegador hasta que suban.</p>
       <div class="acciones"><button id="subir-ya">${conSenal ? 'Subir ahora' : 'Probar ahora'}</button></div>
       <ul class="lista">${pendientes.map((c) => item(c, '')).join('')}</ul></section>` : ''}`;
   if ($('#subir-ya')) $('#subir-ya').onclick = async (ev) => {

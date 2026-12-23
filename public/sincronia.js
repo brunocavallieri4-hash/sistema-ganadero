@@ -237,6 +237,9 @@ export async function api(camino, metodo = 'GET', dato) {
   return resultado;
 }
 
+// iPhone y iPad no dejan que una página suba nada estando cerrada: ahí la cola sube al abrir Rodeo con señal.
+export const subeCerrada = 'sync' in (globalThis.ServiceWorkerRegistration?.prototype ?? {});
+
 // Pide al navegador que suba la cola apenas haya señal, aunque Rodeo esté cerrado (ver sw.js).
 function subirEnSegundoPlano() {
   navigator.serviceWorker?.ready.then((r) => r.sync?.register('rodeo-subir')).catch(() => {});
@@ -282,7 +285,7 @@ async function subir() {
       lote.push(c);
     }
     const { resultados } = await pedir('operaciones', 'POST',
-      { operaciones: lote.map(({ id, dia, metodo, camino, dato }) => ({ id, dia, metodo, camino, dato })) }, { espera: 60_000 });
+      { operaciones: lote.map(({ id, dia, metodo, camino, dato, quien }) => ({ id, dia, metodo, camino, dato, quien })) }, { espera: 60_000 });
     if (resultados?.length !== lote.length) throw new SinSenal();
     await guardarCargas(lote.map((c, i) => (resultados[i].ok
       ? { ...c, estado: 'subida', subida: Date.now() } : { ...c, estado: 'rechazada', error: resultados[i].error })));
@@ -381,7 +384,10 @@ export async function abrir() {
   window.addEventListener('online', sincronizar);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && (!conSenal || hayPendientes())) sincronizar();
-    if (document.hidden && hayPendientes()) subirEnSegundoPlano(); // por si la cierran antes de que vuelva la señal
+    if (document.hidden && hayPendientes()) {
+      if (subeCerrada) subirEnSegundoPlano(); // por si la cierran antes de que vuelva la señal
+      else sincronizar(); // último intento: el teléfono da unos segundos antes de dormirla
+    }
   });
   return sesion;
 }
