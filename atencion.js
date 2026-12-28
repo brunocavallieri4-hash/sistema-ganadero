@@ -24,6 +24,20 @@ const ARCHIVOS = {
   '/calculo.js': ['calculo.js', 'text/javascript; charset=utf-8'],
   '/calculadora.js': ['calculadora.js', 'text/javascript; charset=utf-8'],
   '/estilo.css': ['estilo.css', 'text/css; charset=utf-8'],
+  '/entender.js': ['entender.js', 'text/javascript; charset=utf-8'],
+  '/camara.js': ['camara.js', 'text/javascript; charset=utf-8'],
+  '/voz.js': ['voz.js', 'text/javascript; charset=utf-8'],
+  '/ayuda.js': ['ayuda.js', 'text/javascript; charset=utf-8'],
+  '/ia/ia.js': ['ia/ia.js', 'text/javascript; charset=utf-8'],
+  '/ia/lector.js': ['ia/lector.js', 'text/javascript; charset=utf-8'],
+  '/ia/vosk.js': ['ia/vosk.js', 'text/javascript; charset=utf-8'],
+  '/ia/ort.wasm.min.mjs': ['ia/ort.wasm.min.mjs', 'text/javascript; charset=utf-8'],
+  '/ia/ort-wasm-simd-threaded.mjs': ['ia/ort-wasm-simd-threaded.mjs', 'text/javascript; charset=utf-8'],
+  '/ia/ort-wasm-simd-threaded.wasm': ['ia/ort-wasm-simd-threaded.wasm', 'application/wasm'],
+  '/ia/letras.txt': ['ia/letras.txt', 'text/plain; charset=utf-8'],
+  '/ia/busca.onnx': ['ia/busca.onnx', 'application/octet-stream'],
+  '/ia/lee.onnx': ['ia/lee.onnx', 'application/octet-stream'],
+  '/ia/voz.bin': ['ia/voz.bin', 'application/octet-stream'],
 };
 
 async function leerJson(req) {

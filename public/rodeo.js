@@ -844,7 +844,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     animalDe: (tabla, id) => (['pesajes', 'sanidad', 'eventos', 'problemas'].includes(tabla)
       ? db.prepare(`SELECT animal_id FROM ${tabla} WHERE id = ?`).get(id)?.animal_id ?? null : null),
     // Lo último primero. Con animal, solo lo de ese animal.
-    historial: ({ animal = null, limite = 2000 } = {}) => db.prepare(`SELECT id, cuando, quien, perfil, que, animal_id, caravanas FROM registro
+    historial: ({ animal = null, limite = 2000 } = {}) => db.prepare(`SELECT id, cuando, quien, perfil, que,
+      (SELECT a.id FROM animales a WHERE a.id = registro.animal_id) AS animal_id, caravanas FROM registro
       ${animal ? 'WHERE animal_id = ?' : ''} ORDER BY cuando DESC, id DESC LIMIT ?`).all(...(animal ? [animal] : []), limite),
 
     // Todo el contenido, tabla por tabla. Sin orden fijo, dos copias iguales parecerían distintas.

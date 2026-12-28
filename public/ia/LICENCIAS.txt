@@ -1,0 +1,9 @@
+Componentes de terceros de esta carpeta. Se usan sin cambios.
+
+ort.wasm.min.mjs, ort-wasm-simd-threaded.*   ONNX Runtime Web (onnxruntime-web 1.31.1), Microsoft. Licencia MIT.
+busca.onnx                                   PaddleOCR, PP-OCRv4 (detección), PaddlePaddle Authors. Licencia Apache 2.0.
+lee.onnx, letras.txt                         PaddleOCR, reconocimiento en inglés, PaddlePaddle Authors. Licencia Apache 2.0.
+vosk.js                                      vosk-browser 0.0.8, Ciaran O'Reilly. Licencia Apache 2.0.
+voz.bin                                      vosk-model-small-es-0.42, Alpha Cephei / AC Technologies LLC. Licencia Apache 2.0.
+
+lector.js es de este proyecto.

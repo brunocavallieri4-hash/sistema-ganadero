@@ -1,5 +1,8 @@
+import { mostrarPrimeraVez, verAyuda } from './ayuda.js';
 import { verCalculadora, verPrecios } from './calculadora.js';
+import { botonCamara, leerConCamara } from './camara.js';
 import { abrir, api, cargasDelDispositivo, descartar, escuchar, reintentar, salir, sincronizar, situacion, subeCerrada } from './sincronia.js';
+import { audiosDe, verAudios } from './voz.js';
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
 export const vista = $('#vista');
@@ -20,6 +23,7 @@ const SOLO_DUENIO = new Set(['stock', 'bajas', 'campos', 'costos', 'precios', 'e
 const PERFIL_GUARDADO = 'rodeo-perfil'; // este dispositivo recuerda con qué perfil y nombre se entró la última vez
 
 export { api };
+export const listasActuales = () => listas;
 
 let relojAviso;
 export function avisar(mensaje) {
@@ -28,7 +32,7 @@ export function avisar(mensaje) {
   relojAviso = setTimeout(() => { $('#aviso').textContent = ''; }, 4500);
 }
 
-const opciones = (lista, elegida, vacia) =>
+export const opciones = (lista, elegida, vacia) =>
   (vacia === undefined ? '' : `<option value="">${esc(vacia)}</option>`) +
   lista.map((o) => `<option${o === elegida ? ' selected' : ''}>${esc(o)}</option>`).join('');
 
@@ -54,7 +58,7 @@ const separarUbicacion = (v) => {
 const chapa = (a) => `<a class="chapa" data-caravana="${esc(a.color_caravana)}" title="Caravana ${esc((a.color_caravana ?? 'sin color cargado').toLowerCase())}" href="#/animal/${a.id}">${esc(a.caravana)}</a>`;
 
 // Ejecuta el envío mostrando errores junto al formulario y evitando el doble clic.
-function alEnviar(form, accion) {
+export function alEnviar(form, accion) {
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const error = $('.error', form);
@@ -71,13 +75,39 @@ function alEnviar(form, accion) {
     }
   });
 }
-const cajaError = '<p class="error" role="alert" hidden></p>';
+export const cajaError = '<p class="error" role="alert" hidden></p>';
+
+// Pregunta antes de borrar, diciendo qué se pierde. Si la acción falla, lo muestra ahí mismo.
+function confirmarBorrado({ titulo, pierde = [], nota = '', boton }, accion) {
+  const d = document.createElement('dialog');
+  d.setAttribute('aria-label', titulo);
+  d.innerHTML = `<h2>${esc(titulo)}</h2>
+    ${pierde.length ? `<div class="se-pierde"><p><strong>Se pierde:</strong></p><ul>${pierde.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+    <p>${esc(nota)}${nota ? ' ' : ''}<strong>No se puede deshacer.</strong></p>${cajaError}
+    <div class="acciones"><button class="peligro" data-si>${esc(boton)}</button><button data-no>Cancelar</button></div>`;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  $('[data-no]', d).onclick = () => d.close();
+  $('[data-si]', d).onclick = async (ev) => {
+    ev.target.disabled = true;
+    try {
+      await accion();
+      d.close();
+    } catch (e) {
+      $('.error', d).textContent = e.message;
+      $('.error', d).hidden = false;
+      ev.target.disabled = false;
+    }
+  };
+  d.showModal();
+  $('[data-no]', d).focus();
+}
 
 /* ---------- Stock ---------- */
 
 const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.color_caravana ?? 'Sin color')}</span>`;
 // Mismo formato que entiende el servidor para elegir entre números repetidos.
-const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') + (a.tipo === 'Ternero' ? ' · ternero' : '') : '');
+export const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') + (a.tipo === 'Ternero' ? ' · ternero' : '') : '');
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
 export const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });
@@ -140,7 +170,7 @@ const camposSanidad = () => `
   </div>`;
 
 // Busca una caravana escrita a mano o elegida de la lista con su color.
-function buscarEn(lista, valor, donde) {
+export function buscarEn(lista, valor, donde) {
   const escrito = normalizar(valor);
   if (!escrito) throw new Error('Escribí el número de caravana.');
   const hallados = lista.filter((a) => a.caravana === escrito || normalizar(nombrar(a)) === escrito);
@@ -176,10 +206,11 @@ async function verInicioSimple() {
     <h1>Hola, ${esc(empresa.usuario.nombre)}</h1>
     <form class="busqueda-grande" role="search" id="buscar-grande">
       <label for="caravana-grande">Buscar un animal por su caravana</label>
-      <div><input id="caravana-grande" inputmode="text" autocomplete="off" maxlength="30" placeholder="N.º de caravana"><button class="principal">Buscar</button></div>
+      <div><input id="caravana-grande" inputmode="text" autocomplete="off" maxlength="30" placeholder="N.º de caravana">${botonCamara('caravana-grande')}<button class="principal">Buscar</button></div>
     </form>
     <nav class="atajos atajos-grandes" aria-label="Qué vas a hacer">
       <a class="boton principal" href="#/alta">Cargar animal<small>Compra o nacimiento</small></a>
+      <a class="boton" href="#/audio">Cargar hablando<small>Pesos, tactos, vacunas</small></a>
       <a class="boton" href="#/tacto">Tacto<small>Preñada o vacía</small></a>
       ${pesar.map((e) => `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar<small>${esc(e)}</small></a>`).join('')}
     </nav>
@@ -225,6 +256,7 @@ async function verInicio() {
       <button data-pendiente="${i}" aria-label="${esc(p.boton)}: ${esc(p.rotulo)}">${esc(p.boton)}</button></li>`).join('')}</ul></section>` : ''}
     <nav class="atajos" aria-label="Trabajo de hoy">
       <a class="boton principal" href="#/alta">Cargar animal<small>Compra o nacimiento</small></a>
+      <a class="boton" href="#/audio">Cargar hablando<small>Pesos, tactos, vacunas</small></a>
       <a class="boton" href="#/tacto">Tacto<small>Preñada o vacía</small></a>
       ${pesar.map((e) => `<a class="boton" href="#/pesar/${aSlug(e)}">Pesar<small>${esc(e)}</small></a>`).join('')}
     </nav>
@@ -512,7 +544,7 @@ async function verPesar(slug) {
     <h1>Pesar en ${esc(etapa)}</h1>
     <form class="seccion pesada" style="max-width:640px">
       <div class="linea-form">
-        <div class="campo"><label for="p-caravana">Caravana</label><input id="p-caravana" list="p-lista" autocomplete="off" maxlength="45" enterkeyhint="next">
+        <div class="campo"><label for="p-caravana">Caravana</label><div class="con-camara"><input id="p-caravana" list="p-lista" autocomplete="off" maxlength="45" enterkeyhint="next">${botonCamara('p-caravana')}</div>
           <datalist id="p-lista">${lista.map((a) => `<option value="${esc(nombrar(a))}">`).join('')}</datalist></div>
         <div class="campo"><label for="p-kilos">Kilos</label><input id="p-kilos" type="number" min="5" max="2000" step="0.1" inputmode="decimal" enterkeyhint="done"></div>
         <div class="campo"><label for="p-dia">Fecha</label><input id="p-dia" type="date" value="${hoy}" max="${hoy}" required></div>
@@ -554,7 +586,7 @@ async function verTacto() {
     <h1>Tacto</h1>
     <form class="seccion pesada" style="max-width:640px">
       <div class="linea-form">
-        <div class="campo"><label for="t-caravana">Caravana</label><input id="t-caravana" list="t-lista" autocomplete="off" maxlength="45" enterkeyhint="next">
+        <div class="campo"><label for="t-caravana">Caravana</label><div class="con-camara"><input id="t-caravana" list="t-lista" autocomplete="off" maxlength="45" enterkeyhint="next">${botonCamara('t-caravana')}</div>
           <datalist id="t-lista">${lista.map((a) => `<option value="${esc(nombrar(a))}">${esc(estadoTexto(a))}</option>`).join('')}</datalist></div>
         <div class="campo"><label for="t-meses">Meses de preñez (0 si está vacía)</label><input id="t-meses" type="number" min="0" max="9" step="0.5" inputmode="decimal" enterkeyhint="done"></div>
         <div class="campo"><label for="t-dia">Fecha</label><input id="t-dia" type="date" value="${hoy}" max="${hoy}" required></div>
@@ -741,14 +773,13 @@ function pintarFicha(a) {
     </div>
     ${a.historial?.length ? `<section class="seccion" data-solo="general"><h2>Historial</h2><ul class="lista historial">${a.historial.map((h) => `<li><span class="hora">${new Date(h.cuando).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}<br>${horaDe(h.cuando)}</span><div>${etiquetaQuien(h)} ${esc(h.que)}</div></li>`).join('')}</ul></section>` : ''}
     ${deBaja ? '' : `<div class="zona-baja"><p class="tenue">¿Se vendió, murió o se cargó por error?</p><button class="peligro" id="abrir-baja">Dar de baja</button></div>`}
-    <dialog aria-labelledby="dlg-titulo"><h2 id="dlg-titulo"></h2><p id="dlg-texto"></p>${cajaError}
-      <div class="acciones"><button id="dlg-si" class="peligro"></button><button id="dlg-no">Cancelar</button></div></dialog>
     <dialog id="dlg-baja" aria-labelledby="baja-titulo"><form class="seccion" style="gap:16px">
       <h2 id="baja-titulo">Dar de baja la caravana ${esc(a.caravana)}</h2>
       <div class="campo"><label for="b-motivo">Motivo</label><select id="b-motivo" name="motivo" required>${opciones(listas.motivosBaja, null, 'Elegir…')}<option value="error">Se cargó por error</option></select></div>
       <div class="campo" id="c-b-fecha"><label for="b-fecha">Fecha</label><input id="b-fecha" name="fecha" type="date" value="${hoy}" max="${hoy}" required></div>
       <div class="campo" id="c-b-kilos" hidden><label for="b-kilos">Kilos al momento de la venta</label><input id="b-kilos" name="kilos" type="number" min="20" max="2000" step="0.1" inputmode="decimal"></div>
-      <p id="b-nota"></p>${cajaError}
+      <p id="b-nota"></p><div id="b-pierde" class="se-pierde" hidden></div>
+      <label class="tilde" id="c-b-entiendo" hidden><input type="checkbox" id="b-entiendo"> Entiendo que se borra todo esto</label>${cajaError}
       <div class="acciones"><button class="principal" id="b-si">Dar de baja</button><button type="button" id="b-no">Cancelar</button></div>
     </form></dialog>`;
 
@@ -762,23 +793,6 @@ function pintarFicha(a) {
       form.querySelector('input:not([type=hidden]), select, textarea')?.focus({ preventScroll: true });
     };
   });
-  const dialogo = $('dialog', vista);
-  const confirmar = (titulo, texto, boton, accion) => {
-    $('#dlg-titulo').textContent = titulo;
-    $('#dlg-texto').textContent = texto;
-    $('#dlg-si').textContent = boton;
-    $('.error', dialogo).hidden = true;
-    $('#dlg-si').onclick = async () => {
-      try { await accion(); } catch (e) {
-        $('.error', dialogo).textContent = e.message;
-        $('.error', dialogo).hidden = false;
-      }
-    };
-    dialogo.showModal();
-    $('#dlg-no').focus();
-  };
-  $('#dlg-no').onclick = () => dialogo.close();
-
   if (deBaja) {
     $('#deshacer-baja').onclick = async () => {
       try {
@@ -804,13 +818,15 @@ function pintarFicha(a) {
     avisar('Sanidad registrada');
   });
   vista.querySelectorAll('[data-quitar-sanidad]').forEach((b) => {
-    b.onclick = () => confirmar('¿Borrar este registro?', 'Usalo solo si se cargó por error. La próxima fecha se vuelve a calcular con lo que queda.', 'Borrar registro', async () => {
+    b.onclick = () => confirmarBorrado({ titulo: '¿Borrar este registro de sanidad?', pierde: a.sanidad.filter((s) => s.id === Number(b.dataset.quitarSanidad)).map((s) => `${nombreSanidad(s)} del ${fecha(s.fecha)}${s.dosis ? `, dosis ${s.dosis}` : ''}`),
+      nota: 'Usalo solo si se cargó por error. La próxima fecha se vuelve a calcular con lo que queda.', boton: 'Borrar registro' }, async () => {
       pintarFicha(await api(`sanidad/${b.dataset.quitarSanidad}`, 'DELETE'));
       avisar('Registro borrado');
     });
   });
   vista.querySelectorAll('[data-quitar-evento]').forEach((b) => {
-    b.onclick = () => confirmar('¿Borrar este registro?', 'El estado se vuelve a calcular con lo que queda. Usalo solo si se cargó por error.', 'Borrar registro', async () => {
+    b.onclick = () => confirmarBorrado({ titulo: '¿Borrar este registro?', pierde: a.eventos.filter((e) => e.id === Number(b.dataset.quitarEvento)).map((e) => `${e.tipo === 'Aborto' ? 'Pérdida de preñez' : e.tipo} del ${fecha(e.fecha)}${e.resultado ? `: ${e.resultado.toLowerCase()}` : ''}`),
+      nota: 'El estado se vuelve a calcular con lo que queda. Usalo solo si se cargó por error.', boton: 'Borrar registro' }, async () => {
       pintarFicha(await api(`eventos/${b.dataset.quitarEvento}`, 'DELETE'));
       avisar('Registro borrado');
     });
@@ -834,7 +850,8 @@ function pintarFicha(a) {
     avisar('Peso guardado');
   });
   vista.querySelectorAll('[data-quitar-peso]').forEach((b) => {
-    b.onclick = () => confirmar('¿Borrar este pesaje?', 'La ganancia diaria se vuelve a calcular con los que quedan.', 'Borrar pesaje', async () => {
+    b.onclick = () => confirmarBorrado({ titulo: '¿Borrar este pesaje?', pierde: a.pesajes.filter((p) => p.id === Number(b.dataset.quitarPeso)).map((p) => `${kilos(p.kilos)} del ${fecha(p.fecha)}`),
+      nota: 'La ganancia diaria se vuelve a calcular con los que quedan.', boton: 'Borrar pesaje' }, async () => {
       pintarFicha(await api(`pesajes/${b.dataset.quitarPeso}`, 'DELETE'));
       avisar('Pesaje borrado');
     });
@@ -858,25 +875,33 @@ function pintarFicha(a) {
     };
   });
   vista.querySelectorAll('[data-quitar]').forEach((b) => {
-    b.onclick = () => confirmar('¿Borrar este registro?',
-      'Usalo solo si se cargó por error. Si el problema se solucionó, marcalo como resuelto y queda en la historia.',
-      'Borrar registro', async () => {
+    b.onclick = () => confirmarBorrado({ titulo: '¿Borrar este problema?', pierde: a.problemas.filter((p) => p.id === Number(b.dataset.quitar)).map((p) => `${p.problema}${p.detalle ? `: ${p.detalle}` : ''}, desde el ${fecha(p.fecha)}`),
+      nota: 'Si se solucionó, marcalo como resuelto y queda en la historia.', boton: 'Borrar registro' }, async () => {
         pintarFicha(await api(`problemas/${b.dataset.quitar}`, 'DELETE'));
         avisar('Registro borrado');
       });
   });
 
   const baja = $('#dlg-baja');
+  const cuantos = (n, uno, varios) => n > 0 && `${num(n)} ${n === 1 ? uno : varios}`;
+  const pierde = [`La ficha de la caravana ${a.caravana}`, cuantos(a.pesajes.length, 'pesaje', 'pesajes'), cuantos(a.eventos.filter((e) => e.id).length, 'tacto, servicio o parto', 'tactos, servicios o partos'),
+    cuantos(a.sanidad.length, 'vacuna o tratamiento', 'vacunas o tratamientos'), cuantos(a.problemas.length, 'problema anotado', 'problemas anotados'),
+    a.hijos.length > 0 && `El vínculo con ${a.hijos.length === 1 ? 'su cría' : 'sus crías'}: ${a.hijos.map((h) => h.caravana).join(', ')}`].filter(Boolean);
   const ajustarBaja = () => {
     const motivo = $('#b-motivo').value;
     const error = motivo === 'error';
     $('#c-b-fecha').hidden = error;
     $('#b-fecha').required = !error;
+    $('#b-pierde').hidden = !error;
+    $('#b-pierde').innerHTML = `<p><strong>Se pierde:</strong></p><ul>${pierde.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`;
+    $('#c-b-entiendo').hidden = !error;
+    $('#b-entiendo').required = error;
+    $('#b-si').className = error ? 'peligro' : 'principal';
     $('#c-b-kilos').hidden = motivo !== 'Venta';
     $('#b-kilos').required = motivo === 'Venta';
-    $('#b-si').textContent = error ? 'Borrar ficha' : 'Dar de baja';
+    $('#b-si').textContent = error ? 'Borrar la ficha' : 'Dar de baja';
     $('#b-nota').textContent = error
-      ? `Se borra la ficha con toda su historia y no se puede deshacer.${a.hijos.length ? ` Sus hijos (${a.hijos.map((h) => h.caravana).join(', ')}) pierden el vínculo.` : ''}`
+      ? 'Se borra la ficha para siempre. Si el animal existió y se vendió o murió, elegí ese motivo: así queda guardado en Bajas.'
       : 'Sale del stock y la ficha queda guardada en Bajas.';
   };
   $('#b-motivo').onchange = ajustarBaja;
@@ -940,7 +965,7 @@ async function verFormulario(id, caravana = '') {
     <h1>${a ? `Editar caravana ${esc(a.caravana)}` : 'Cargar animal'}</h1>
     <form class="formulario">
       <div class="grilla">
-        <div class="campo"><label for="caravana">Número de caravana</label><input id="caravana" name="caravana" value="${esc(v.caravana)}" required maxlength="30" autocomplete="off"></div>
+        <div class="campo"><label for="caravana">Número de caravana</label><div class="con-camara"><input id="caravana" name="caravana" value="${esc(v.caravana)}" required maxlength="30" autocomplete="off">${botonCamara('caravana')}</div></div>
         ${botonera('color_caravana', 'Color de la caravana', listas.coloresCaravana, v.color_caravana, { muestra: true })}
         ${a ? '' : botonera('etapa', 'Sistema', listas.etapas, v.etapa ?? (etapaActual || listas.etapas[0]))}
         <div class="campo"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required>${opciones(listas.tipos, v.tipo, 'Elegir…')}</select></div>
@@ -1045,13 +1070,12 @@ function verCampos(aviso = '', campo = '') {
     $('#c-potrero').focus();
   });
   vista.querySelectorAll('[data-potrero]').forEach((b) => {
-    b.onclick = async () => {
-      try {
-        listas.ubicaciones = await api('potreros', 'DELETE', { campo: b.dataset.campo, potrero: b.dataset.potrero });
-        verCampos();
-        avisar('Potrero quitado');
-      } catch (e) { verCampos(e.message); }
-    };
+    b.onclick = () => confirmarBorrado({ titulo: `¿Quitar el potrero ${b.dataset.potrero}?`, pierde: [`${b.dataset.campo} / ${b.dataset.potrero}, de la lista de potreros`],
+      nota: 'Los animales no se tocan: si queda alguno adentro, no se puede quitar.', boton: 'Quitar potrero' }, async () => {
+      listas.ubicaciones = await api('potreros', 'DELETE', { campo: b.dataset.campo, potrero: b.dataset.potrero });
+      verCampos();
+      avisar('Potrero quitado');
+    });
   });
 }
 
@@ -1120,6 +1144,8 @@ function verIngreso(crear, hayEmpresas, pideCodigo) {
 
 $('#salir').onclick = async () => {
   try {
+    const audios = (await audiosDe(empresa.id)).length;
+    if (audios && !confirm(`Hay ${audios} ${audios === 1 ? 'audio' : 'audios'} sin guardar. Si salís, quedan en este dispositivo para cuando vuelvas a entrar con esta empresa. ¿Salir igual?`)) return;
     await salir();
     location.hash = '#/';
     location.reload();
@@ -1312,7 +1338,10 @@ function verPendientes() {
   };
   vista.querySelectorAll('[data-reintentar]').forEach((b) => { b.onclick = () => { b.disabled = true; reintentar([Number(b.dataset.reintentar)]); }; });
   vista.querySelectorAll('[data-descartar]').forEach((b) => {
-    b.onclick = () => { if (confirm('¿Descartar esta carga? Se pierde y no se puede recuperar.')) descartar(Number(b.dataset.descartar)); };
+    b.onclick = () => {
+      const c = rechazadas.find((x) => x.id === Number(b.dataset.descartar));
+      confirmarBorrado({ titulo: '¿Descartar esta carga?', pierde: [c.texto ?? 'La carga'], nota: 'El sistema no la aceptó y no está guardada en otro lado.', boton: 'Descartar' }, () => descartar(c.id));
+    };
   });
 }
 
@@ -1326,9 +1355,9 @@ document.addEventListener('click', (ev) => {
 
 async function navegar() {
   const [, ruta = '', parametro] = location.hash.split('/');
-  document.title = { historial: 'Historial', alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
+  document.title = { audio: 'Cargar hablando', ayuda: 'Ayuda', historial: 'Historial', alta: 'Cargar animal', editar: 'Editar animal', stock: 'Stock', pesar: 'Pesar', tacto: 'Tacto', costos: 'Calculadora de engorde', precios: 'Lista de precios', campos: 'Campos', bajas: 'Bajas', caravana: 'Buscar', pendientes: 'Cargas por subir', clientes: 'Clientes' }[ruta] ?? 'Inicio';
   // La ficha de un animal es parte del rodeo; pesar y tacto se abren desde el inicio.
-  const seccion = { animal: 'stock', caravana: 'stock', editar: 'stock', pesar: 'inicio', tacto: 'inicio', costos: 'inicio', precios: 'inicio' }[ruta] ?? (ruta || 'inicio');
+  const seccion = { audio: 'inicio', animal: 'stock', caravana: 'stock', editar: 'stock', pesar: 'inicio', tacto: 'inicio', costos: 'inicio', precios: 'inicio' }[ruta] ?? (ruta || 'inicio');
   document.querySelectorAll('[data-nav]').forEach((n) => {
     if (n.dataset.nav === seccion) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -1340,6 +1369,8 @@ async function navegar() {
     window.scrollTo(0, 0);
     if (esSimple() && SOLO_DUENIO.has(ruta)) await verInicio();
     else if (ruta === 'historial') await verHistorial();
+    else if (ruta === 'audio') await verAudios(empresa, esSimple());
+    else if (ruta === 'ayuda') await verAyuda(esSimple());
     else if (ruta === 'animal') await verFicha(parametro);
     else if (ruta === 'editar') await verFormulario(parametro);
     else if (ruta === 'alta') await verFormulario(null, parametro ? decodeURIComponent(parametro) : '');
@@ -1429,8 +1460,28 @@ async function iniciar() {
   setTimeout(verRespaldo, 4000);
   setInterval(verRespaldo, 60 * 1000);
   navegar();
+  mostrarPrimeraVez(esSimple());
 }
 iniciar();
+
+// Los botones de cámara: leen la caravana y la escriben en su campo.
+document.addEventListener('click', async (ev) => {
+  const boton = ev.target.closest('[data-camara]');
+  if (!boton) return;
+  const campo = document.getElementById(boton.dataset.camara);
+  try {
+    const leida = await leerConCamara((await api('animales')).map((a) => a.caravana));
+    if (leida === null || !campo.isConnected) return;
+    // En una vacunación hay varias, separadas con coma.
+    const varias = campo.name === 'caravanas' && campo.closest('.dicho')?.querySelector('[name=que]').value === 'sanidad' && campo.value.trim();
+    campo.value = varias ? `${campo.value.trim().replace(/,$/, '')}, ${leida}` : leida;
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+    if (campo.id === 'caravana-grande') campo.form.requestSubmit();
+    else if (campo.id === 'p-caravana') $('#p-kilos').focus();
+    else if (campo.id === 't-caravana') campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    else campo.focus();
+  } catch (e) { avisar(e.message); }
+});
 
 // Instalar como aplicación. Android y la computadora ofrecen una ventana propia; en iPhone solo se puede explicar cómo.
 let ventanaDeInstalar = null;

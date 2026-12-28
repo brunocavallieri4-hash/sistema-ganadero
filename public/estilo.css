@@ -459,3 +459,50 @@ body[data-rol="simple"] :is([data-solo="general"], .ficha-cabecera .acciones, [d
 .quien[data-perfil="admin"] { color: #8a5a00; }
 .historial li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; }
 .historial .hora { font: 600 1.05rem var(--numeros); font-variant-numeric: tabular-nums; color: var(--tenue); padding-top: 1px; }
+
+/* ---------- Cámara, audios y ayuda ---------- */
+.cuenta #ir-ayuda { color: #fff; text-decoration: none; font-weight: 600; padding: 8px 10px; border-radius: var(--radio); }
+.cuenta #ir-ayuda:hover { background: var(--monte-2); }
+.con-camara { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.con-camara input { width: 100%; min-width: 0; }
+button.camara { display: grid; place-items: center; min-width: 48px; padding-inline: 10px; }
+.busqueda-grande div:has(.camara) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.busqueda-grande button.camara { padding-inline: 16px; }
+.se-pierde { background: var(--alerta-fondo); border-radius: var(--radio); padding: 12px 14px; }
+.se-pierde ul { margin: 4px 0 0; padding-left: 20px; }
+dialog progress { width: 100%; accent-color: var(--potrero); }
+
+dialog.visor { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: #0d150b; color: #fff; }
+dialog.visor[open] { display: flex; flex-direction: column; gap: 0; }
+.visor-foto { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.visor-foto video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.visor-marco { position: absolute; inset: 0; margin: auto; width: min(86%, 560px); height: min(62%, 420px); border: 4px solid var(--caravana); border-radius: var(--radio-grande); box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); }
+.visor-pie { padding: 16px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; justify-items: center; text-align: center; }
+.visor-pie .boton, .visor-pie button { min-height: 56px; padding-inline: 24px; font-size: 1.1rem; }
+.visor-opciones { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.visor-opciones:empty { display: none; }
+.visor-opciones button { flex-direction: column; font: 700 1.7rem/1.1 var(--numeros); background: var(--caravana); color: var(--monte); border-color: var(--caravana); }
+.visor-opciones small { display: block; font: 500 .85rem/1.3 'Segoe UI', system-ui, sans-serif; }
+
+.grabador { justify-items: center; text-align: center; }
+#grabar { display: grid; justify-items: center; gap: 6px; width: 168px; height: 168px; align-content: center; border-radius: 50%; font-size: 1.1rem; }
+#grabar[aria-pressed=true] { background: var(--alerta); border-color: var(--alerta); animation: latir 1.4s ease-in-out infinite; }
+@keyframes latir { 50% { box-shadow: 0 0 0 14px rgb(179 38 30 / .18); } }
+@media (prefers-reduced-motion: reduce) { #grabar[aria-pressed=true] { animation: none; } }
+.grabador details { text-align: left; max-width: 520px; }
+.grabador summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.ejemplos { padding-left: 20px; display: grid; gap: 6px; }
+#v-audios, #v-falta { display: grid; gap: 16px; }
+#v-audios:empty, #v-falta:empty { display: none; }
+.audio audio { width: 100%; max-width: 520px; }
+.audio form, .dichos { display: grid; gap: 16px; }
+.dicho { border: 1px solid var(--linea-fuerte); border-radius: var(--radio); padding: 14px; margin: 0; min-width: 0; display: grid; gap: 12px; }
+.dicho .ancho { flex: 1 1 100%; }
+.aviso-dicho { color: var(--alerta); font-weight: 600; }
+
+dialog.guia { width: min(420px, calc(100vw - 32px)); text-align: center; }
+dialog.guia .acciones { justify-content: center; }
+.paso-dibujo { color: var(--monte); }
+.paso-dibujo svg { width: 150px; height: 100px; }
+.pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+@media (max-width: 560px) { .campo:has(> .con-camara) { flex: 1 1 100%; grid-column: 1 / -1; } }

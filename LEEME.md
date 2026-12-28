@@ -25,6 +25,17 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 - **Cuidado:** hasta que suban, las cargas están solo en ese dispositivo. No borres los datos del navegador.
 - Los datos de la empresa quedan guardados en el dispositivo, así que usá bloqueo de pantalla. "Salir" los borra, y no deja salir si falta subir algo.
 
+## Cámara, audios y ayuda
+
+- **Cámara:** el botón al lado de "Caravana" lee el número con la cámara. Muestra lo que leyó y hay que tocar el correcto. La foto no se guarda.
+- **Cargar hablando:** se graba, Rodeo escribe lo que entendió y arma la carga para revisar. Nada se guarda sin confirmar. Con ruido o viento puede entender mal un número: mirá siempre la caravana.
+- Las dos funcionan sin señal y nada sale del dispositivo. Antes hay que bajarlas una vez, desde "Ayuda": 28 MB la cámara y 46 MB la voz.
+- Los audios sin guardar quedan solo en ese dispositivo, separados por empresa.
+- **Ayuda:** cuatro pantallas cortas que aparecen la primera vez en cada dispositivo y perfil.
+- **Borrar:** antes de borrar se muestra qué se pierde. Si el animal se vendió o murió, va como baja, no como borrado.
+
+Los componentes de terceros y sus licencias están en `public/ia/LICENCIAS.txt`.
+
 ## Empresas
 
 - La primera vez, creá la cuenta con el nombre de la empresa y una contraseña. Para sumar otra: "Salir" y después "Crear cuenta para otra empresa".

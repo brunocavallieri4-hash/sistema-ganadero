@@ -1,5 +1,5 @@
 // Guarda las pantallas en el dispositivo, para que el sistema abra sin señal. Los datos los maneja sincronia.js.
-const ARCHIVOS = ['/', '/app.js', '/sincronia.js', '/rodeo.js', '/rutas.js', '/calculo.js', '/calculadora.js', '/estilo.css',
+const ARCHIVOS = ['/', '/app.js', '/sincronia.js', '/rodeo.js', '/rutas.js', '/calculo.js', '/calculadora.js', '/entender.js', '/camara.js', '/voz.js', '/ayuda.js', '/ia/ia.js', '/estilo.css',
   '/sqlite/sql-wasm-browser.js', '/sqlite/sql-wasm-browser.wasm', '/manifest.webmanifest', '/icono-180.png', '/icono-192.png', '/icono-512.png'];
 const PREFIJO = 'rodeo-';
 
@@ -27,7 +27,7 @@ const actualizar = () => (enCurso ??= (async () => {
   if (previo === nombre) return;
   const nuevo = await caches.open(nombre);
   for (const [a, r] of bajados.toReversed()) await nuevo.put(a, r);
-  for (const n of await caches.keys()) if (n !== nombre) await caches.delete(n);
+  for (const n of await caches.keys()) if (n.startsWith(PREFIJO) && n !== nombre) await caches.delete(n);
 })().finally(() => { enCurso = null; }));
 
 self.addEventListener('install', (ev) => { ev.waitUntil(actualizar().then(() => self.skipWaiting())); });
@@ -36,6 +36,11 @@ self.addEventListener('activate', (ev) => { ev.waitUntil(self.clients.claim()); 
 self.addEventListener('fetch', (ev) => {
   const url = new URL(ev.request.url);
   if (ev.request.method !== 'GET' || url.origin !== location.origin) return;
+  // La cámara y la voz se bajan aparte, cuando se las pide (ver ia/ia.js).
+  if (url.pathname.startsWith('/ia/') && !ARCHIVOS.includes(url.pathname)) {
+    ev.respondWith(caches.match(url.pathname).then((r) => r ?? fetch(ev.request)));
+    return;
+  }
   const camino = ev.request.mode === 'navigate' ? '/' : url.pathname;
   if (!ARCHIVOS.includes(camino) || url.pathname.startsWith('/api')) return;
   ev.respondWith((async () => {
