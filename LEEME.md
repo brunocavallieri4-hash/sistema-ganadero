@@ -27,11 +27,11 @@ Necesita [Node.js](https://nodejs.org) 24.2 o más nuevo. No necesita internet.
 
 ## Cámara, audios y ayuda
 
-- **Cámara:** el botón al lado de "Caravana" lee el número con la cámara. Muestra lo que leyó y hay que tocar el correcto. La foto no se guarda.
-- **Cargar hablando:** se graba, Rodeo escribe lo que entendió y arma la carga para revisar. Nada se guarda sin confirmar. Con ruido o viento puede entender mal un número: mirá siempre la caravana.
+- **Cámara:** el botón al lado de "Caravana" lee el número con la cámara. Muestra lo que leyó y pregunta si está bien antes de usarlo. La foto no se guarda.
+- **Cargar hablando:** se graba, Rodeo escribe lo que entendió y arma la carga para revisar. Al guardar pregunta una vez más, con la caravana en grande. Con ruido o viento puede entender mal un número: mirá siempre la caravana.
 - Las dos funcionan sin señal y nada sale del dispositivo. Antes hay que bajarlas una vez, desde "Ayuda": 28 MB la cámara y 46 MB la voz.
 - Los audios sin guardar quedan solo en ese dispositivo, separados por empresa.
-- **Ayuda:** cuatro pantallas cortas que aparecen la primera vez en cada dispositivo y perfil.
+- **Ayuda:** un recorrido corto por la página que marca los botones reales. Sale la primera vez en cada dispositivo y perfil, y se repite desde "Ayuda".
 - **Borrar:** antes de borrar se muestra qué se pierde. Si el animal se vendió o murió, va como baja, no como borrado.
 
 Los componentes de terceros y sus licencias están en `public/ia/LICENCIAS.txt`.

@@ -42,18 +42,19 @@ export function preparar(parte) {
   });
 }
 
-// conocidas: caravanas del rodeo. Devuelve la elegida, o null si se canceló.
-export async function leerConCamara(conocidas) {
+// animales: los del rodeo. Devuelve la caravana confirmada por la persona, o null si se canceló.
+export async function leerConCamara(animales) {
+  const conocidas = animales.map((a) => a.caravana);
   if (!await estaLista('camara') && !await preparar('camara')) return null;
   const d = document.createElement('dialog');
   d.className = 'visor';
   d.innerHTML = `<div class="visor-foto"><video playsinline muted autoplay></video><div class="visor-marco" aria-hidden="true"></div></div>
-    <div class="visor-pie"><p role="status">Poné la caravana adentro del marco.</p><div class="visor-opciones"></div>
+    <div class="visor-pie"><p role="status">Poné la caravana adentro del marco.</p><div class="visor-opciones"></div><form class="visor-confirmar" hidden></form>
       <div class="acciones"><button class="principal" data-leer>Leer</button><label class="boton" hidden>Sacar foto<input type="file" accept="image/*" capture="environment" class="oculto"></label><button data-cerrar>Cancelar</button></div></div>`;
   document.body.append(d);
   const $ = (s) => d.querySelector(s);
   const video = $('video'), estado = $('[role=status]'), leer = $('[data-leer]');
-  let flujo;
+  let flujo, pedir;
   const elegida = new Promise((ok) => {
     let valor = null;
     d.addEventListener('close', () => {
@@ -64,9 +65,40 @@ export async function leerConCamara(conocidas) {
     $('[data-cerrar]').onclick = () => d.close();
     $('.visor-opciones').onclick = (ev) => {
       const b = ev.target.closest('[data-caravana-leida]');
-      if (b) { valor = b.dataset.caravanaLeida; d.close(); }
+      if (b) confirmar(b.dataset.caravanaLeida);
     };
+    // La foto queda quieta arriba para comparar con el número antes de aceptar.
+    const confirmar = (c, corrigiendo = false) => {
+      const f = $('.visor-confirmar'), esos = animales.filter((a) => a.caravana === c);
+      estado.textContent = '';
+      $('.visor-opciones').innerHTML = '';
+      $('.acciones').hidden = true;
+      f.hidden = false;
+      f.innerHTML = corrigiendo
+        ? `<label for="visor-numero">Escribí el número correcto</label><input id="visor-numero" value="${esc(c)}" maxlength="30" autocomplete="off" required>
+          <div class="botones"><button class="principal">Seguir</button><button type="button" data-otra>Leer de nuevo</button></div>`
+        : `<h2>¿Es esta la caravana? <strong>${esc(c)}</strong></h2>
+          <p>${esos.length ? esos.map((a) => esc([a.tipo, a.color_caravana && `caravana de color ${a.color_caravana.toLowerCase()}`, a.potrero && `en ${a.potrero}`].filter(Boolean).join(', '))).join('<br>') : 'No está cargada en el rodeo.'}</p>
+          <div class="botones"><button class="principal">Sí, es esa</button><button type="button" data-corregir>No, corregir</button><button type="button" data-otra>Leer de nuevo</button></div>`;
+      f.onsubmit = (ev) => {
+        ev.preventDefault();
+        if (corrigiendo) return confirmar($('#visor-numero').value.trim().toUpperCase());
+        valor = c;
+        d.close();
+      };
+      if ($('[data-corregir]')) $('[data-corregir]').onclick = () => confirmar(c, true);
+      $('[data-otra]').onclick = otraVez;
+      (corrigiendo ? $('#visor-numero') : $('.visor-confirmar .principal')).focus();
+    };
+    pedir = confirmar;
   });
+  const otraVez = () => {
+    $('.visor-confirmar').hidden = true;
+    $('.visor-opciones').innerHTML = '';
+    $('.acciones').hidden = false;
+    estado.textContent = flujo ? 'Poné la caravana adentro del marco.' : 'Sacale una foto de cerca a la caravana.';
+    if (flujo) { leer.textContent = 'Leer'; video.play(); }
+  };
 
   const reconocer = async (foto) => {
     leer.disabled = true;
@@ -76,12 +108,17 @@ export async function leerConCamara(conocidas) {
     try {
       const { leerTextos } = await import('./ia/lector.js');
       const opciones = elegirCaravanas(await leerTextos(foto, traer), conocidas);
-      estado.textContent = opciones.length ? 'Tocá la correcta, o leé de nuevo.' : 'No se pudo leer. Acercate, limpiá la caravana o buscá mejor luz.';
-      $('.visor-opciones').innerHTML = opciones.map((o) => `<button data-caravana-leida="${esc(o.caravana)}">${esc(o.caravana)}<small>${o.conocida ? 'Está en el rodeo' : 'No está cargada'}</small></button>`).join('');
-      $('.visor-opciones button')?.focus();
+      if (opciones.length === 1) pedir(opciones[0].caravana);
+      else {
+        estado.textContent = opciones.length ? 'Tocá la correcta.' : 'No se pudo leer. Acercate, limpiá la caravana o buscá mejor luz.';
+        $('.visor-opciones').innerHTML = opciones.map((o) => `<button data-caravana-leida="${esc(o.caravana)}">${esc(o.caravana)}<small>${o.conocida ? 'Está en el rodeo' : 'No está cargada'}</small></button>`).join('');
+        $('.visor-opciones button')?.focus();
+        if (!opciones.length && flujo) video.play();
+      }
     } catch (e) {
       console.error(e);
       estado.textContent = 'No se pudo leer en este dispositivo. Escribí el número a mano.';
+      if (flujo) video.play();
     }
     leer.disabled = false;
     leer.textContent = 'Leer de nuevo';
@@ -94,6 +131,7 @@ export async function leerConCamara(conocidas) {
     video.srcObject = flujo;
     leer.onclick = () => {
       if (!video.videoWidth) return;
+      if (video.paused) return otraVez();
       // Solo lo que está adentro del marco: así no lee otras caravanas ni el fondo.
       const v = video.getBoundingClientRect(), m = $('.visor-marco').getBoundingClientRect();
       const e = Math.max(v.width / video.videoWidth, v.height / video.videoHeight); // el video llena el cuadro (object-fit: cover)
@@ -101,6 +139,7 @@ export async function leerConCamara(conocidas) {
       c.width = Math.round(m.width / e);
       c.height = Math.round(m.height / e);
       c.getContext('2d').drawImage(video, video.videoWidth / 2 - c.width / 2, video.videoHeight / 2 - c.height / 2, c.width, c.height, 0, 0, c.width, c.height);
+      video.pause();
       reconocer(c);
     };
   } catch {
@@ -113,7 +152,15 @@ export async function leerConCamara(conocidas) {
       const archivo = ev.target.files[0];
       if (!archivo) return;
       ev.target.value = '';
-      try { await reconocer(await createImageBitmap(archivo)); } catch { estado.textContent = 'No se pudo abrir esa foto.'; }
+      try {
+        const foto = await createImageBitmap(archivo), c = document.createElement('canvas');
+        c.width = foto.width;
+        c.height = foto.height;
+        c.getContext('2d').drawImage(foto, 0, 0);
+        $('.visor-foto').replaceChildren(c);
+        $('.visor-foto').hidden = false;
+        await reconocer(c);
+      } catch { estado.textContent = 'No se pudo abrir esa foto.'; }
     };
   }
   return elegida;

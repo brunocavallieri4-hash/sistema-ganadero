@@ -500,9 +500,33 @@ dialog.visor[open] { display: flex; flex-direction: column; gap: 0; }
 .dicho .ancho { flex: 1 1 100%; }
 .aviso-dicho { color: var(--alerta); font-weight: 600; }
 
-dialog.guia { width: min(420px, calc(100vw - 32px)); text-align: center; }
-dialog.guia .acciones { justify-content: center; }
-.paso-dibujo { color: var(--monte); }
-.paso-dibujo svg { width: 150px; height: 100px; }
-.pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.visor-foto canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.visor-confirmar { display: grid; gap: 12px; justify-items: center; width: 100%; }
+.visor-confirmar h2 { font-size: 1.4rem; }
+.visor-confirmar h2 strong { display: block; width: max-content; max-width: 90vw; margin: 8px auto 0; padding: 8px 20px; border-radius: 4px 4px 10px 10px; background: var(--caravana); color: var(--monte); font: 700 2.4rem/1.1 var(--numeros); overflow-wrap: anywhere; }
+.visor-confirmar .botones { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.visor-confirmar input { width: min(100%, 320px); min-height: 60px; text-align: center; font: 600 1.8rem var(--numeros); }
+
+dialog.confirmar-voz { width: min(460px, calc(100vw - 32px)); }
+.confirmar-voz ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.confirmar-voz li { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; background: var(--pasto); border-radius: var(--radio); overflow-wrap: anywhere; }
+.confirmar-voz li strong { background: var(--caravana); color: var(--monte); padding: 8px 12px; border-radius: 3px 3px 8px 8px; font: 700 1.35rem/1.25 var(--numeros); }
+
+/* Recorrido: oscurece la página y deja a la vista el botón del que se habla. */
+dialog.recorrido { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
+dialog.recorrido[open] { display: block; animation: none; }
+dialog.recorrido::backdrop { background: none; backdrop-filter: none; }
+.foco { position: fixed; cursor: pointer; border-radius: 16px; box-shadow: 0 0 0 4px var(--caravana), 0 0 0 200vmax rgb(18 34 13 / .72); transition: left .3s ease-out, top .3s ease-out, width .3s ease-out, height .3s ease-out; }
+.sin-foco .foco { box-shadow: 0 0 0 200vmax rgb(18 34 13 / .72); pointer-events: none; }
+.globo { position: fixed; width: min(360px, calc(100vw - 24px)); padding: 20px; display: grid; gap: 12px; background: var(--papel); border-radius: var(--radio-grande); box-shadow: 0 20px 50px -16px rgb(0 0 0 / .6); transition: opacity .16s ease-out; }
+.globo.cambia { opacity: 0; }
+.globo > div:not(.acciones) { display: grid; gap: 8px; }
+.globo h2 { font-size: 1.45rem; }
+.globo .muestra { background: #fdf0c2; padding: 9px 12px; border-radius: var(--radio); font-weight: 600; }
+.globo .enlace { margin-left: auto; }
+.puntos { display: flex; gap: 6px; }
+.puntos:empty { display: none; }
+.puntos i { width: 8px; height: 8px; border-radius: 4px; background: var(--linea-fuerte); transition: width .2s; }
+.puntos i.va { width: 24px; background: var(--potrero); }
+@media (prefers-reduced-motion: reduce) { .foco, .globo, .puntos i { transition: none; } }
 @media (max-width: 560px) { .campo:has(> .con-camara) { flex: 1 1 100%; grid-column: 1 / -1; } }

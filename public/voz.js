@@ -1,6 +1,6 @@
 // Cargar hablando. El audio se graba y se entiende en el dispositivo, sin señal: no sale de acá.
 // Lo entendido se muestra para revisar; recién al guardar entra como cualquier otra carga (y a la cola, si no hay señal).
-import { $, alEnviar, api, avisar, buscarEn, cajaError, esc, listasActuales, nombrar, opciones, vista } from './app.js';
+import { $, alEnviar, api, avisar, buscarEn, cajaError, esc, fecha as verFecha, listasActuales, nombrar, num, opciones, vista } from './app.js';
 import { botonCamara, preparar } from './camara.js';
 import { entenderAudio } from './entender.js';
 import { abrirVoz, estaLista } from './ia/ia.js';
@@ -113,8 +113,8 @@ function tarjeta(c, dia, animales, simple) {
   e('.aviso-dicho').hidden = !e('.aviso-dicho').textContent;
   e('[name=caravanas]').addEventListener('input', () => { e('.aviso-dicho').hidden = true; });
 
-  // Guarda por el mismo camino que las demás pantallas.
-  el.guardar = async () => {
+  // Controla lo escrito y devuelve lo que se va a guardar, o null si falta algo (lo marca en la tarjeta).
+  el.revisar = () => {
     const f = Object.fromEntries([...el.querySelectorAll('[name]')].map((x) => [x.name, x.value]));
     const error = e('.error');
     error.hidden = true;
@@ -124,7 +124,26 @@ function tarjeta(c, dia, animales, simple) {
       if (!ids.length) throw new Error('Escribí el número de caravana.');
       if (f.que !== 'sanidad' && ids.length > 1) throw new Error('Para esto, poné una sola caravana.');
       if (f.que === 'peso' && !f.kilos) throw new Error('Faltan los kilos.');
-      const fecha = f.fecha || dia, uno = `animales/${ids[0]}`;
+      if (f.que === 'tacto' && !f.resultado) throw new Error('Elegí si está preñada o vacía.');
+      if (f.que === 'parto' && !f.resultado) throw new Error('Elegí si la cría nació viva o muerta.');
+      if (f.que === 'servicio' && !f.metodo) throw new Error('Elegí cómo fue el servicio.');
+      if (f.que === 'sanidad' && !f.tratamiento) throw new Error('Elegí el tratamiento.');
+      if (f.que === 'sanidad' && f.tratamiento === 'Vacuna' && !f.producto.trim()) throw new Error('Falta decir qué vacuna.');
+      if (f.que === 'problema' && !f.problema) throw new Error('Elegí el problema.');
+      const detalle = { peso: `${num(Number(f.kilos), 1)} kilos`, tacto: [f.resultado, f.resultado === 'Preñada' && f.meses && `${num(Number(f.meses), 1)} ${Number(f.meses) === 1 ? 'mes' : 'meses'}`].filter(Boolean).join(', '),
+        parto: f.resultado, servicio: f.metodo, sanidad: [f.tratamiento, f.producto, f.dosis && `dosis ${f.dosis}`].filter(Boolean).join(', '), problema: [f.problema, f.detalle].filter(Boolean).join(': ') }[f.que] ?? '';
+      return { ids, caravanas: ids.map((id) => nombrar(de(id))), que: QUE.find(([q]) => q === f.que)[1], detalle, fecha: f.fecha || dia, f };
+    } catch (x) {
+      error.textContent = x.message;
+      error.hidden = false;
+      return null;
+    }
+  };
+  // Guarda por el mismo camino que las demás pantallas.
+  el.guardar = async ({ ids, fecha, f }) => {
+    const error = e('.error');
+    try {
+      const uno = `animales/${ids[0]}`;
       if (f.que === 'peso') await api(`${uno}/pesajes`, 'POST', { kilos: f.kilos, fecha });
       else if (f.que === 'sanidad') await api('sanidad', 'POST', { ids, tratamiento: f.tratamiento, producto: f.producto, dosis: f.dosis, fecha });
       else if (f.que === 'problema') await api(`${uno}/problemas`, 'POST', { problema: f.problema, detalle: f.detalle, fecha });
@@ -140,6 +159,24 @@ function tarjeta(c, dia, animales, simple) {
     }
   };
   return el;
+}
+
+// Última confirmación, con la caravana bien grande: es lo que más se puede oír mal.
+function confirmarCargas(cargas) {
+  return new Promise((ok) => {
+    const d = document.createElement('dialog');
+    d.className = 'confirmar-voz';
+    d.setAttribute('aria-labelledby', 'cv-titulo');
+    d.innerHTML = `<h2 id="cv-titulo">${cargas.length === 1 ? '¿Está bien esta carga?' : `¿Están bien estas ${cargas.length} cargas?`}</h2>
+      <ul>${cargas.map((c) => `<li><strong>${c.caravanas.map(esc).join('<br>')}</strong><div><b>${esc(c.que)}</b>${c.detalle ? `<br>${esc(c.detalle)}` : ''}<br><span class="tenue">${verFecha(c.fecha)}</span></div></li>`).join('')}</ul>
+      <div class="acciones"><button class="principal" data-si>Sí, guardar</button><button data-no>No, corregir</button></div>`;
+    document.body.append(d);
+    let si = false;
+    d.addEventListener('close', () => { d.remove(); ok(si); });
+    $('[data-si]', d).onclick = () => { si = true; d.close(); };
+    $('[data-no]', d).onclick = () => d.close();
+    d.showModal();
+  });
 }
 
 export async function verAudios(empresa, simple) {
@@ -210,8 +247,11 @@ export async function verAudios(empresa, simple) {
       caja.remove();
     };
     alEnviar($('form', caja), async () => {
+      const tarjetas = [...dichos.children], cargas = tarjetas.map((t) => t.revisar());
+      if (cargas.includes(null)) throw new Error('Todavía no se guardó nada. Corregí lo marcado y probá de nuevo.');
+      if (!await confirmarCargas(cargas)) return;
       let bien = 0;
-      for (const t of [...dichos.children]) if (await t.guardar()) bien++;
+      for (const [k, t] of tarjetas.entries()) if (await t.guardar(cargas[k])) bien++;
       if (dichos.children.length) throw new Error(bien ? 'Lo demás se guardó. Corregí lo que quedó y guardá de nuevo.' : 'Corregí lo marcado y guardá de nuevo.');
       await terminar();
       avisar(bien === 1 ? 'Guardado' : `${bien} cargas guardadas`);

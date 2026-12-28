@@ -1470,7 +1470,7 @@ document.addEventListener('click', async (ev) => {
   if (!boton) return;
   const campo = document.getElementById(boton.dataset.camara);
   try {
-    const leida = await leerConCamara((await api('animales')).map((a) => a.caravana));
+    const leida = await leerConCamara(await api('animales'));
     if (leida === null || !campo.isConnected) return;
     // En una vacunación hay varias, separadas con coma.
     const varias = campo.name === 'caravanas' && campo.closest('.dicho')?.querySelector('[name=que]').value === 'sanidad' && campo.value.trim();
