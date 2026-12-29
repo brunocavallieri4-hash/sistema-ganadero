@@ -89,7 +89,12 @@ function describir(rodeo, metodo, camino, d) {
     const a = deAnimales(d.ids);
     return { que: d.tipo === 'Tacto' ? `Tacto: ${d.resultado}${d.resultado === 'Preñada' && d.meses ? ` de ${d.meses} meses` : ''}${plural(a.cuantos)}` : `${d.tipo}${d.metodo ? ` (${d.metodo})` : ''}${plural(a.cuantos)}`, ...a };
   }
-  if (camino === 'pases') { const a = deAnimales(d.ids); return { que: `Pasó a ${d.etapa}${plural(a.cuantos)}`, ...a }; }
+  if (camino === 'pases') {
+    const a = deAnimales(d.ids);
+    const nuevas = Object.entries(d.caravanas ?? {}).filter(([, c]) => c?.caravana)
+      .map(([id, c]) => `${rodeo.caravanaDe(n(id))} ahora es ${String(c.caravana).replace(/\s+/g, '').toUpperCase()} (${c.color_caravana})`);
+    return { que: `Pasó a ${d.etapa}${plural(a.cuantos)}${nuevas.length ? `. Caravana nueva: ${nuevas.join(', ')}` : ''}`, ...a };
+  }
   if (camino === 'potreros') return { que: `${metodo === 'DELETE' ? 'Quitó' : 'Agregó'} el potrero ${d.campo} / ${d.potrero}` };
   if (camino === 'metas') return { que: `Cambió la meta de ${d.etapa}${d.kilos ? `: ${d.kilos} kg` : ' (la quitó)'}` };
   if (camino === 'calculadora') return { que: 'Cambió valores de la calculadora' };

@@ -21,6 +21,8 @@ export const LISTAS = {
   problemas: ['Tratamiento especial', 'Desternerada prematura', 'Pérdida de preñez'],
   motivosBaja: ['Muerte', 'Venta'],
   tiposVientre: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja'],
+  // Los jóvenes: al cargarlos o editarlos se piden la madre y los datos de nacimiento.
+  tiposCria: ['Ternero', 'Vaquillona', 'Vaquillona para el año siguiente', 'Novillito'],
   estadosVientre: ['Sin datos', 'Servida', 'Preñada', 'Vacía', 'Parida'],
   estadosToro: ['Sin revisar', 'Apto', 'No apto'],
   metodosServicio: ['Toro', 'Inseminación'],
@@ -38,7 +40,7 @@ const EVENTOS = {
 const GESTACION = 283; // días, promedio
 const DIAS_POR_MES = 30.4;
 
-const TIPOS_MADRE = ['Vaca', 'Vaca vieja'];
+const TIPOS_MADRE = LISTAS.tiposVientre; // una vaquillona también puede tener cría
 const TIPOS_MACHO = ['Toro', 'Novillito', 'Novillo'];
 const ETAPAS_CON_META = ['Recría', 'Engorde'];
 const DIA = 86400000;
@@ -356,15 +358,21 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     a.peso_nacer = texto(dato.peso_nacer) ? validarKilos(dato.peso_nacer, 'El peso al nacer', 5, 100) : null;
 
     for (const [rol, tipos, ayuda] of [
-      ['madre', TIPOS_MADRE, 'Si ya parió, cambiale primero el tipo a Vaca.'],
+      ['madre', TIPOS_MADRE, 'La madre tiene que ser una vaca o una vaquillona.'],
       ['padre', ['Toro'], 'El padre tiene que estar cargado como Toro.'],
     ]) {
       const clave = `${rol}_id`;
       a[clave] = previo?.[clave] ?? null;
       if (rol in entrada) a[clave] = buscarPariente(entrada[rol], rol, tipos, ayuda, previo?.id)?.id ?? null;
       if (previo && !tipos.includes(a.tipo) && db.prepare(`SELECT 1 FROM animales WHERE ${clave} = ?`).get(previo.id)) {
-        throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser ${tipos.join(' o ')}.`);
+        throw new ErrorDeDatos(`La caravana ${a.caravana} tiene hijos registrados: solo puede ser ${rol === 'madre' ? 'vaca o vaquillona' : 'Toro'}.`);
       }
+    }
+    // Ahora una vaquillona puede ser hija y madre: que no termine siendo descendiente de sí misma.
+    if (previo && db.prepare(`WITH RECURSIVE antes(id) AS (SELECT ? UNION SELECT ?
+      UNION SELECT p.id FROM antes JOIN animales a ON a.id = antes.id JOIN animales p ON p.id IN (a.madre_id, a.padre_id))
+      SELECT 1 FROM antes WHERE id = ?`).get(a.madre_id, a.padre_id, previo.id)) {
+      throw new ErrorDeDatos(`La caravana ${a.caravana} no puede ser cría de uno de sus propios descendientes.`);
     }
     revisarRepetida(a, previo);
     return a;
@@ -474,7 +482,6 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     if (tipo === 'Parto') {
       const cerca = previos.find((e) => e.tipo === 'Parto' && e.fecha !== fecha && Math.abs(Date.parse(e.fecha) - Date.parse(fecha)) < 250 * DIA);
       if (cerca) throw new ErrorDeDatos(`La caravana ${nombrar(a)} ya tiene un parto el ${cerca.fecha.split('-').reverse().join('/')}.`);
-      if (a.tipo.startsWith('Vaquillona')) db.prepare("UPDATE animales SET tipo = 'Vaca' WHERE id = ?").run(a.id);
     }
     // Repetir el mismo evento el mismo día lo corrige.
     db.prepare(`INSERT INTO eventos (id, animal_id, tipo, fecha, resultado, metodo, toro_id, meses) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -662,7 +669,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     },
 
     // Pasa uno o varios animales de sistema. Con actualizarTipo, los terneros cambian de categoría.
-    pasar({ ids, etapa, actualizarTipo }) {
+    // caravanas: { id: { caravana, color_caravana } }, la nueva de los que se destetan con la de su madre.
+    pasar({ ids, etapa, actualizarTipo, caravanas }) {
       const destino = elegir(etapa, LISTAS.etapas, 'el sistema');
       if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
       return junto(() => {
@@ -673,8 +681,18 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
           if (a.etapa === destino) continue;
           const tipo = actualizarTipo && a.tipo === 'Ternero' && destino !== 'Reproducción'
             ? (a.sexo === 'Macho' ? 'Novillito' : 'Vaquillona') : a.tipo;
-          if (tipo !== a.tipo) revisarRepetida({ ...a, tipo }, a); // si lleva la caravana de la madre, necesita la suya
-          db.prepare('UPDATE animales SET etapa = ?, tipo = ? WHERE id = ?').run(destino, tipo, a.id);
+          const nueva = caravanas?.[id], b = { ...a, tipo };
+          if (texto(nueva?.caravana)) {
+            b.caravana = normalizarCaravana(nueva.caravana);
+            if (b.caravana.length > 30) throw new ErrorDeDatos('El número de caravana es demasiado largo.');
+            b.color_caravana = elegir(nueva.color_caravana, LISTAS.coloresCaravana, 'el color de la caravana nueva');
+          }
+          const madre = pariente(a.madre_id);
+          if (destino !== 'Reproducción' && madre && madre.caravana === b.caravana && madre.color_caravana === b.color_caravana) {
+            throw new ErrorDeDatos(`${nombrar(a)} lleva la caravana de su madre. Para destetarlo, poné su caravana nueva.`, 409);
+          }
+          if (tipo !== a.tipo || b.caravana !== a.caravana || b.color_caravana !== a.color_caravana) revisarRepetida(b, a);
+          db.prepare('UPDATE animales SET etapa = ?, tipo = ?, caravana = ?, color_caravana = ? WHERE id = ?').run(destino, tipo, b.caravana, b.color_caravana, a.id);
           db.prepare('INSERT INTO pases (id, animal_id, de, a, fecha) VALUES (?, ?, ?, ?, ?)').run(nuevoId(), a.id, a.etapa, destino, dia());
           pasados += 1;
         }

@@ -63,6 +63,7 @@ Los componentes de terceros y sus licencias están en `public/ia/LICENCIAS.txt`.
 
 - El inicio muestra los tres sistemas. Es el mismo animal que los recorre: al pasarlo conserva su ficha, sus padres y sus pesajes, y en "Recorrido" queda la fecha de cada pase.
 - **Pasar varios:** en la lista de un sistema, marcá los animales y elegí el destino. Si hay terneros, puede cambiar el tipo solo: machos a Novillito, hembras a Vaquillona. Para un macho que va a ser toro, destildalo.
+- **Destetar:** si el ternero usa la caravana de su madre, al pasarlo a Recría o Engorde el sistema pide la nueva, desde la ficha o al pasar varios. El vínculo con la madre se conserva y el cambio queda en el historial.
 - **Pesar:** en Recría o Engorde, escribí la caravana, Enter, los kilos, Enter. Repetir el pesaje del mismo día lo corrige.
 - **Meta:** los kilos para pasar a engorde o para vender. Con la meta y los pesajes, el sistema estima cuándo llega cada animal.
 - La ganancia diaria sale de los dos últimos pesajes. Con uno solo, se usa el peso al nacer si está cargado. Es una estimación: supone que sigue ganando al mismo ritmo.
@@ -72,7 +73,7 @@ Los componentes de terceros y sus licencias están en `public/ia/LICENCIAS.txt`.
 - **No se carga: se calcula** con lo último registrado. Vientres: Sin datos, Servida, Preñada, Vacía o Parida. Toros: Sin revisar, Apto o No apto.
 - **Servicio:** en Reproducción, marcá los vientres y tocá "Registrar servicio". Las preñadas se saltean y se avisa.
 - **Tacto:** botón Tacto. Caravana, Enter, meses de preñez (0 si está vacía), Enter. Sin meses, Enter la guarda como preñada.
-- **Parto y pérdida de preñez:** desde la ficha. Con el parto, la vaquillona pasa a Vaca y aparece "Cargar la cría", con madre, padre y fecha ya puestos.
+- **Parto y pérdida de preñez:** desde la ficha. Una vaquillona puede tener cría y sigue como vaquillona hasta que se le cambie el tipo a mano. Con el parto aparece "Cargar la cría", con madre, padre y fecha ya puestos.
 - Un ternero cargado con madre y fecha de nacimiento ya cuenta como parto, y el problema "Pérdida de preñez" como pérdida.
 - **Parto probable:** 283 días desde la inseminación, o según los meses del tacto. Con toro a campo dice "Desde", porque se cuenta desde que entró el toro. Es una estimación.
 - "Con cría al pie" dura hasta que el ternero pasa a Recría.
@@ -122,14 +123,14 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 ## Reglas
 
 - El número y el color de la caravana, juntos, no se pueden repetir, tampoco con animales dados de baja. Se ignoran espacios y mayúsculas; los ceros adelante cuentan (`012` y `12` son distintas).
-- Un ternero necesita sexo. La madre es opcional, pero tiene que estar cargada como Vaca o Vaca vieja.
+- Un ternero necesita sexo. La madre es opcional, pero tiene que estar cargada como vaca o vaquillona. También se puede cargar la madre de vaquillonas y novillitos.
 - Al cambiar el tipo de un ternero, se conserva el vínculo con la madre.
 - Un animal puede tener varios problemas a la vez, cada uno con su fecha. Los resueltos quedan en la historia.
 - "Vaquillona para el año siguiente" se elige a mano.
 - Al mover un animal se guarda solo la ubicación nueva, no el recorrido.
 - Cada caravana tiene un color, además del número. El número se puede repetir si el color es distinto. Al buscar un número repetido se muestran todos para elegir.
 - En "Tratamiento especial" se puede escribir el detalle.
-- Al ternero se le pueden cargar el padre (un Toro ya cargado), la fecha de nacimiento y los kilos al nacer. Es todo opcional y se conserva cuando crece.
+- Al ternero, la vaquillona y el novillito se les pueden cargar el padre (un Toro ya cargado), la fecha de nacimiento y los kilos al nacer. Es todo opcional y se conserva cuando crece.
 - "Dar de baja" pide el motivo: muerte o venta. En una venta, los kilos son obligatorios. El animal sale del stock y su ficha queda en "Bajas", desde donde se puede volver al stock.
 - "Se cargó por error" borra la ficha sin dejar registro.
 

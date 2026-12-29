@@ -530,3 +530,8 @@ dialog.recorrido::backdrop { background: none; backdrop-filter: none; }
 .puntos i.va { width: 24px; background: var(--potrero); }
 @media (prefers-reduced-motion: reduce) { .foco, .globo, .puntos i { transition: none; } }
 @media (max-width: 560px) { .campo:has(> .con-camara) { flex: 1 1 100%; grid-column: 1 / -1; } }
+
+dialog.caravanas-nuevas { width: min(560px, calc(100vw - 32px)); max-width: none; }
+.caravanas-nuevas form { display: grid; gap: 16px; }
+.caravanas-nuevas fieldset { border: 1px solid var(--linea-fuerte); border-radius: var(--radio); padding: 12px 14px; margin: 0; min-width: 0; }
+.caravanas-nuevas legend { font-weight: 600; padding: 0 6px; }

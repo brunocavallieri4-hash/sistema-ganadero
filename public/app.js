@@ -108,6 +108,30 @@ function confirmarBorrado({ titulo, pierde = [], nota = '', boton }, accion) {
 const chapaYColor = (a) => `${chapa(a)}<span class="color-caravana">${esc(a.color_caravana ?? 'Sin color')}</span>`;
 // Mismo formato que entiende el servidor para elegir entre números repetidos.
 export const nombrar = (a) => (a ? a.caravana + (a.color_caravana ? ` (${a.color_caravana})` : '') + (a.tipo === 'Ternero' ? ' · ternero' : '') : '');
+// El ternero al pie que usa la caravana de su madre. madre: { caravana, color_caravana }, o ya escrita "10 (Rojo)".
+const usaLaDeLaMadre = (a) => Boolean(a.madre) && (typeof a.madre === 'string' ? a.madre : nombrar(a.madre)) === `${a.caravana} (${a.color_caravana})`;
+const camposCaravanaNueva = (a, id) => `<div class="campo"><label for="${id}">Caravana nueva</label><div class="con-camara"><input id="${id}" name="caravana-${a.id}" required maxlength="30" autocomplete="off">${botonCamara(id)}</div></div>
+  <div class="campo"><label for="${id}-color">Color de la caravana</label><select id="${id}-color" name="color-${a.id}" required>${opciones(listas.coloresCaravana, a.color_caravana)}</select></div>`;
+const caravanasNuevas = (f, lista) => Object.fromEntries(lista.map((a) => [a.id, { caravana: f.get(`caravana-${a.id}`), color_caravana: f.get(`color-${a.id}`) }]));
+
+// Al destetar varios, pide la caravana de cada uno que usa la de su madre. accion(caravanas) hace el pase.
+function pedirCaravanas(lista, accion) {
+  const d = document.createElement('dialog');
+  d.className = 'caravanas-nuevas';
+  d.setAttribute('aria-labelledby', 'cn-titulo');
+  d.innerHTML = `<h2 id="cn-titulo">Poné la caravana nueva</h2>
+    <p>${lista.length === 1 ? 'Este ternero usa' : `Estos ${num(lista.length)} terneros usan`} la caravana de su madre. Al destetar, cada uno necesita la suya. El vínculo con la madre se conserva.</p>
+    <form>${lista.map((a) => `<fieldset class="linea-form"><legend>${esc(a.sexo === 'Macho' ? 'Ternero' : 'Ternera')} de la ${esc(a.madre)}</legend>${camposCaravanaNueva(a, `cn-${a.id}`)}</fieldset>`).join('')}${cajaError}
+      <div class="acciones"><button class="principal">Destetar</button><button type="button" data-no>Cancelar</button></div></form>`;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  $('[data-no]', d).onclick = () => d.close();
+  alEnviar($('form', d), async (f) => {
+    await accion(caravanasNuevas(f, lista));
+    d.close();
+  });
+  d.showModal();
+}
 const kilos = (k) => `${k.toLocaleString('es-AR')} kg`;
 
 export const num = (n, decimales = 0) => n.toLocaleString('es-AR', { maximumFractionDigits: decimales });
@@ -419,13 +443,18 @@ async function verStock(slug) {
   $('#resultado').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const boton = ev.target.querySelector('button');
-    const destino = $('#pase-etapa').value;
-    boton.disabled = true;
-    try {
-      const { pasados } = await api('pases', 'POST', { ids: [...marcados], etapa: destino, actualizarTipo: $('#pase-tipo').checked });
+    const destino = $('#pase-etapa').value, actualizarTipo = $('#pase-tipo').checked;
+    const pasar = async (caravanas) => {
+      const { pasados } = await api('pases', 'POST', { ids: [...marcados], etapa: destino, actualizarTipo, ...(caravanas && { caravanas }) });
       filtros = {};
       await verStock(slug);
       avisar(`${num(pasados)} ${animales(pasados)} ${pasados === 1 ? 'pasó' : 'pasaron'} a ${destino}`);
+    };
+    const sinPropia = destino === 'Reproducción' ? [] : lista.filter((a) => marcados.has(a.id) && a.etapa !== destino && usaLaDeLaMadre(a));
+    if (sinPropia.length) return pedirCaravanas(sinPropia, pasar);
+    boton.disabled = true;
+    try {
+      await pasar();
     } catch (e) {
       boton.disabled = false;
       avisar(e.message);
@@ -686,6 +715,7 @@ function pintarFicha(a) {
   const sinDato = (t) => `<span class="tenue">${t}</span>`;
   const compra = [a.origen, fecha(a.fecha_compra)].filter(Boolean).join(', ');
   const dato = (n, v) => `<div><dt>${n}</dt><dd>${v}</dd></div>`;
+  const porDestetar = a.tipo === 'Ternero' && a.etapa === 'Reproducción';
   document.title = `Caravana ${a.caravana}`;
 
   vista.innerHTML = `
@@ -703,7 +733,7 @@ function pintarFicha(a) {
     </div>
     ${deBaja ? '' : `<div class="rapidas" role="group" aria-label="Qué hacer con la caravana ${esc(a.caravana)}">
       <button class="principal" data-ir="pesaje">Pesar</button><button data-ir="sanidad">Sanidad</button>
-      <button data-ir="mover">Mover</button><button data-ir="pasar">Pasar de sistema</button><button data-ir="problema">Problema</button>
+      <button data-ir="mover">Mover</button><button data-ir="pasar">${porDestetar ? 'Destetar' : 'Pasar de sistema'}</button><button data-ir="problema">Problema</button>
     </div>`}
     ${deBaja ? `<div class="baja"><p><strong>${a.baja_motivo === 'Venta' ? `Vendido el ${fecha(a.baja_fecha)} con ${kilos(a.baja_kilos)}` : `Murió el ${fecha(a.baja_fecha)}`}</strong><br>Ya no cuenta en el stock.</p>
       <button id="deshacer-baja">Volver al stock</button></div>` : ''}
@@ -728,12 +758,15 @@ function pintarFicha(a) {
             <button class="principal">Mover</button>
           </div>${cajaError}
         </form>`}
-        ${deBaja ? '' : `<form class="seccion" id="pasar"><h2>Pasar de sistema</h2>
+        ${deBaja ? '' : `<form class="seccion" id="pasar"><h2>${porDestetar ? 'Destetar o pasar de sistema' : 'Pasar de sistema'}</h2>
           <div class="linea-form">
             <div class="campo"><label for="destino-etapa">Sistema</label><select id="destino-etapa" name="etapa">${opciones(listas.etapas.filter((e) => e !== a.etapa), listas.etapas[listas.etapas.indexOf(a.etapa) + 1])}</select></div>
-            <button class="principal">Pasar</button>
+            ${usaLaDeLaMadre(a) ? '' : '<button class="principal">Pasar</button>'}
           </div>
+          ${usaLaDeLaMadre(a) ? `<div id="destete" class="seccion"><p>Hoy usa la caravana de su madre. Al destetar necesita la suya; el vínculo con la madre se conserva.</p>
+            <div class="linea-form">${camposCaravanaNueva(a, 'caravana-nueva')}</div></div>` : ''}
           ${a.tipo === 'Ternero' ? `<label class="tilde"><input type="checkbox" name="actualizarTipo" checked> Cambiar el tipo a ${a.sexo === 'Macho' ? 'Novillito' : 'Vaquillona'}, salvo en Reproducción</label>` : ''}${cajaError}
+          ${usaLaDeLaMadre(a) ? '<div><button class="principal">Destetar</button></div>' : ''}
         </form>`}
         <section class="seccion"><h2>Pesajes</h2>
           ${a.peso === null ? '<p class="tenue">Sin pesajes registrados.</p>' : `<p>${[a.ganancia === null ? '' : `Ganancia: ${gramos(a.ganancia)}`, a.listo ? '<span class="listo">Llegó a la meta</span>' : a.fecha_meta ? `Llega a la meta: ${fecha(a.fecha_meta)}` : ''].filter(Boolean).join('. ')}</p>
@@ -840,10 +873,18 @@ function pintarFicha(a) {
       location.hash = '#/alta';
     };
   });
+  const destete = $('#destete');
+  if (destete) {
+    $('#destino-etapa').onchange = (ev) => {
+      destete.hidden = ev.target.value === 'Reproducción';
+      destete.querySelectorAll('input, select').forEach((x) => { x.disabled = destete.hidden; });
+    };
+  }
   alEnviar($('#pasar'), async (f) => {
-    await api('pases', 'POST', { ids: [a.id], etapa: f.get('etapa'), actualizarTipo: f.has('actualizarTipo') });
+    const caravanas = destete && !destete.hidden ? caravanasNuevas(f, [a]) : null;
+    await api('pases', 'POST', { ids: [a.id], etapa: f.get('etapa'), actualizarTipo: f.has('actualizarTipo'), ...(caravanas && { caravanas }) });
     await verFicha(a.id);
-    avisar(`${a.caravana} pasó a ${f.get('etapa')}`);
+    avisar(caravanas ? `Destetado. Su caravana ahora es ${$('.etiqueta h1').lastChild.textContent}` : `${a.caravana} pasó a ${f.get('etapa')}`);
   });
   alEnviar($('#pesaje'), async (f) => {
     pintarFicha(await api(`animales/${a.id}/pesajes`, 'POST', Object.fromEntries(f)));
@@ -957,7 +998,7 @@ async function verFormulario(id, caravana = '') {
   const v = a ?? { ...ultimaCarga, caravana };
   if (ultimaCarga.madre) ultimaCarga = {}; // los datos de un parto sirven para una sola cría
   const toros = todos.filter((t) => t.tipo === 'Toro' && t.id !== a?.id);
-  const madres = todos.filter((m) => ['Vaca', 'Vaca vieja'].includes(m.tipo) && m.id !== a?.id);
+  const madres = todos.filter((m) => listas.tiposVientre.includes(m.tipo) && m.id !== a?.id);
   const ubicacion = v.campo ? `${v.campo}|${v.potrero}` : '';
   const hoy = new Date().toLocaleDateString('sv-SE');
 
@@ -965,7 +1006,7 @@ async function verFormulario(id, caravana = '') {
     <h1>${a ? `Editar caravana ${esc(a.caravana)}` : 'Cargar animal'}</h1>
     <form class="formulario">
       <div class="grilla">
-        <div class="campo"><label for="caravana">Número de caravana</label><div class="con-camara"><input id="caravana" name="caravana" value="${esc(v.caravana)}" required maxlength="30" autocomplete="off">${botonCamara('caravana')}</div></div>
+        <div class="campo"><label for="caravana">Número de caravana</label><div class="con-camara"><input id="caravana" name="caravana" value="${esc(v.caravana)}" required maxlength="30" autocomplete="off">${botonCamara('caravana')}</div><small id="pide-caravana" class="problema" hidden>Usa la caravana de su madre. Para cambiarle el tipo, escribí su caravana nueva.</small></div>
         ${botonera('color_caravana', 'Color de la caravana', listas.coloresCaravana, v.color_caravana, { muestra: true })}
         ${a ? '' : botonera('etapa', 'Sistema', listas.etapas, v.etapa ?? (etapaActual || listas.etapas[0]))}
         <div class="campo"><label for="tipo">Tipo</label><select id="tipo" name="tipo" required>${opciones(listas.tipos, v.tipo, 'Elegir…')}</select></div>
@@ -973,7 +1014,7 @@ async function verFormulario(id, caravana = '') {
         <div class="campo" id="c-madre"><label for="madre">Caravana de la madre</label>
           <input id="madre" name="madre" list="madres" value="${esc(nombrar(v.madre))}" maxlength="45" autocomplete="off">
           <small>Dejala vacía si no se conoce. Si el número se repite, elegila de la lista con su color.</small>
-          <datalist id="madres">${madres.map((m) => `<option value="${esc(nombrar(m))}">${esc(m.campo)} / ${esc(m.potrero)}</option>`).join('')}</datalist></div>
+          <datalist id="madres">${madres.map((m) => `<option value="${esc(nombrar(m))}">${esc(m.tipo)}, ${esc(m.campo)} / ${esc(m.potrero)}</option>`).join('')}</datalist></div>
         <div class="campo" id="c-padre"><label for="padre">Caravana del padre (opcional)</label>
           <input id="padre" name="padre" list="toros" value="${esc(v.padreTexto ?? nombrar(v.padre))}" maxlength="45" autocomplete="off">
           <datalist id="toros">${toros.map((t) => `<option value="${esc(nombrar(t))}">${esc(t.raza)}</option>`).join('')}</datalist></div>
@@ -996,14 +1037,21 @@ async function verFormulario(id, caravana = '') {
     </form>`;
 
   const tipo = $('#tipo');
-  // Se piden para terneros y se conservan a la vista cuando el animal crece.
+  // Se piden para los jóvenes y se conservan a la vista cuando el animal crece.
   const datosDeCria = [['#c-madre', 'madre', a?.madre], ['#c-padre', 'padre', a?.padre],
     ['#c-nacimiento', 'fecha_nacimiento', a?.fecha_nacimiento], ['#c-peso', 'peso_nacer', a?.peso_nacer]];
   const ajustar = () => {
     const ternero = tipo.value === 'Ternero';
     $('#c-sexo').hidden = !ternero;
     vista.querySelectorAll('[name="sexo"]').forEach((r) => { r.required = ternero; });
-    for (const [caja, , valor] of datosDeCria) $(caja).hidden = !ternero && !valor;
+    for (const [caja, , valor] of datosDeCria) $(caja).hidden = !listas.tiposCria.includes(tipo.value) && !valor;
+    // Al dejar de ser ternero ya no puede seguir con la caravana de la madre.
+    if (a?.tipo === 'Ternero' && usaLaDeLaMadre(a)) {
+      const campo = $('#caravana'), cambia = !ternero;
+      $('#pide-caravana').hidden = !cambia;
+      if (cambia && campo.value === a.caravana) campo.value = '';
+      else if (!cambia && !campo.value) campo.value = a.caravana;
+    }
   };
   tipo.onchange = ajustar;
   ajustar();

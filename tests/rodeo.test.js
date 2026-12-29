@@ -42,11 +42,11 @@ test('el ternero necesita sexo y queda vinculado con la madre en ambas fichas', 
   assert.deepEqual(rodeo.ficha(madre.id).hijos.map((h) => h.caravana), ['101']);
 });
 
-test('la madre tiene que existir y ser vaca', () => {
-  rodeo.crear(vaca('1', { tipo: 'Vaquillona' }));
+test('la madre tiene que existir y ser hembra adulta', () => {
+  rodeo.crear(vaca('1', { tipo: 'Novillo' }));
   const ternero = (madre) => vaca('2', { tipo: 'Ternero', sexo: 'Hembra', madre });
   assert.throws(() => rodeo.crear(ternero('999')), /No hay ningún animal/);
-  assert.throws(() => rodeo.crear(ternero('1')), /cambiale primero el tipo a Vaca/);
+  assert.throws(() => rodeo.crear(ternero('1')), /tiene que ser una vaca o una vaquillona/);
 });
 
 test('cambiar tipo o mover conserva el resto de los datos y el vínculo', () => {
@@ -198,7 +198,7 @@ test('el mismo número con otro color es otro animal, también como madre', () =
   assert.equal(rodeo.crear(ternero('10', '9 (azul)')).madre.id, azul.id);
   assert.throws(() => rodeo.crear(ternero('11', '9 (Verde)')), /No hay ningún animal/);
   // Si una sola puede ser madre, no hay duda.
-  rodeo.editar(roja.id, { tipo: 'Vaquillona' });
+  rodeo.editar(roja.id, { tipo: 'Novillo' });
   assert.equal(rodeo.crear(ternero('12', '9')).madre.id, azul.id);
   assert.equal(rodeo.listar().find((a) => a.caravana === '12').madre, '9 (Azul)');
 });
@@ -282,7 +282,7 @@ test('estado reproductivo: servicio, tacto, parto y cría, con fecha probable', 
   assert.throws(() => evento(v, 'Servicio', 100, { metodo: 'Toro' }), /figura preñada/);
   evento(v, 'Parto', 2, { resultado: 'Cría viva' });
   f = rodeo.ficha(v.id);
-  assert.deepEqual([f.estado, f.tipo, f.parto_fecha, f.con_cria], ['Parida', 'Vaca', null, false]);
+  assert.deepEqual([f.estado, f.tipo, f.parto_fecha, f.con_cria], ['Parida', 'Vaquillona', null, false]);
   assert.equal(f.eventos.at(-1).padre, 'T1 (Amarillo)');
   // La cría se suma al parto ya registrado, no crea otro.
   const c = rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Hembra', madre: '1', fecha_nacimiento: haceDias(1) }));
@@ -390,15 +390,15 @@ test('el ternero al pie puede llevar la caravana de su madre, y solo él', () =>
   assert.throws(() => rodeo.editar(otra.id, { caravana: 'A10' }), /Ya hay un animal/);
   // La madre sigue siendo la única que se puede elegir como madre con ese número.
   assert.equal(rodeo.crear(vaca('C1', { tipo: 'Ternero', sexo: 'Macho', madre: 'A10' })).madre.id, madre.id);
-  // Para dejar de ser ternero necesita su propia caravana; la madre no puede dejar de ser vaca.
+  // Para dejar de ser ternero necesita su propia caravana; la madre no puede dejar de ser vientre.
   assert.throws(() => rodeo.editar(hijo.id, { tipo: 'Novillito' }), /cargale primero su propia caravana/);
-  assert.throws(() => rodeo.editar(madre.id, { tipo: 'Vaquillona' }), /tiene hijos registrados|cambiale primero la caravana al ternero/);
+  assert.throws(() => rodeo.editar(madre.id, { tipo: 'Novillo' }), /tiene hijos registrados|cambiale primero la caravana al ternero/);
   rodeo.editar(hijo.id, { caravana: 'A11', tipo: 'Novillito' });
   // Sin la madre, no puede tomar su número.
   assert.throws(() => rodeo.editar(mellizo.id, { madre: '' }), /Ya hay un animal/);
   // También al pasar de sistema, que cambia el tipo: el que comparte caravana no se deja pasar.
   rodeo.editar(mellizo.id, { madre: 'A10' });
-  assert.throws(() => rodeo.pasar({ ids: [mellizo.id], etapa: 'Recría', actualizarTipo: true }), /cargale primero su propia caravana/);
+  assert.throws(() => rodeo.pasar({ ids: [mellizo.id], etapa: 'Recría', actualizarTipo: true }), /poné su caravana nueva/);
   assert.equal(rodeo.ficha(mellizo.id).tipo, 'Ternero');
   assert.equal(rodeo.listar().filter((a) => a.caravana === 'A10').length, 2);
 });
@@ -422,4 +422,40 @@ test('una base que no dejaba repetir la caravana de la madre se actualiza', () =
     const t = viejo.crear(vaca('7', { color_caravana: 'Azul', tipo: 'Ternero', sexo: 'Hembra', madre: '7' }));
     assert.equal(t.madre.id, 1);
   } finally { viejo.cerrar(); }
+});
+
+test('al destetar se pone la caravana nueva y se conserva la madre', () => {
+  const rojo = { color_caravana: 'Rojo' };
+  const madre = rodeo.crear(vaca('A10', rojo)), otra = rodeo.crear(vaca('A20', rojo));
+  const cria = (c, sexo) => rodeo.crear(vaca(c, { ...rojo, tipo: 'Ternero', sexo, madre: c }));
+  const hembra = cria('A10', 'Hembra'), macho = cria('A20', 'Macho');
+  // Aunque siga figurando como ternero, no puede irse con el número de la madre.
+  assert.throws(() => rodeo.pasar({ ids: [hembra.id], etapa: 'Recría' }), /poné su caravana nueva/);
+  const pasar = (n1, n2) => rodeo.pasar({ ids: [hembra.id, macho.id], etapa: 'Recría', actualizarTipo: true,
+    caravanas: { [hembra.id]: { caravana: n1, color_caravana: 'Violeta' }, [macho.id]: { caravana: n2, color_caravana: 'Violeta' } } });
+  // Dos iguales entre sí, o la misma de la madre: no cambia ninguno.
+  assert.throws(() => pasar('70', '70'), /Ya hay un animal con la caravana 70/);
+  assert.throws(() => rodeo.pasar({ ids: [hembra.id], etapa: 'Recría', caravanas: { [hembra.id]: { caravana: 'a10', color_caravana: 'Rojo' } } }), /poné su caravana nueva/);
+  assert.equal(rodeo.ficha(hembra.id).caravana, 'A10');
+  assert.deepEqual(pasar(' 7 0', '71'), { pasados: 2 });
+  const [h, m] = [rodeo.ficha(hembra.id), rodeo.ficha(macho.id)];
+  assert.deepEqual([h.caravana, h.color_caravana, h.tipo, h.madre.id], ['70', 'Violeta', 'Vaquillona', madre.id]);
+  assert.deepEqual([m.caravana, m.tipo, m.madre.id], ['71', 'Novillito', otra.id]);
+  assert.equal(rodeo.listar().filter((a) => a.caravana === 'A10').length, 1);
+});
+
+test('una vaquillona puede tener cría, y ella y el novillito pueden tener madre', () => {
+  rodeo.crear(vaca('1'));
+  const joven = rodeo.crear(vaca('2', { tipo: 'Vaquillona', madre: '1' }));
+  assert.equal(joven.madre.caravana, '1');
+  assert.equal(rodeo.crear(vaca('3', { tipo: 'Novillito', madre: '1' })).madre.caravana, '1');
+  assert.equal(rodeo.editar(rodeo.crear(vaca('4', { tipo: 'Vaquillona' })).id, { madre: '1' }).madre.caravana, '1');
+  // Su cría puede llevar su misma caravana, como con una vaca.
+  const cria = rodeo.crear(vaca('2', { tipo: 'Ternero', sexo: 'Hembra', madre: '2', fecha_nacimiento: haceDias(10) }));
+  const f = rodeo.ficha(joven.id);
+  assert.deepEqual([f.tipo, f.estado, f.con_cria, f.hijos.map((x) => x.id)], ['Vaquillona', 'Parida', true, [cria.id]]);
+  // Nadie puede ser cría de su propia descendencia.
+  rodeo.editar(cria.id, { caravana: '5', tipo: 'Vaquillona' });
+  assert.throws(() => rodeo.editar(joven.id, { madre: '5' }), /propios descendientes/);
+  assert.throws(() => rodeo.editar(joven.id, { tipo: 'Novillo' }), /solo puede ser vaca o vaquillona/);
 });

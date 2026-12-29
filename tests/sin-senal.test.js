@@ -101,3 +101,12 @@ test('el servidor entrega todos los archivos que el dispositivo guarda', async (
   for (const a of lista) assert.equal((await fetch(new URL(a, base))).status, 200, a);
   for (const f of readdirSync(new URL('../public', import.meta.url)).filter((n) => n.endsWith('.js') && n !== 'sw.js')) assert.ok(lista.includes(`/${f}`), `${f} falta en sw.js`);
 });
+
+test('un ternero nacido y destetado sin señal sube con su caravana nueva y su madre', async () => {
+  const madre = carga('POST', 'animales', vaca('M50', { tipo: 'Vaquillona' }));
+  const cria = carga('POST', 'animales', vaca('M50', { tipo: 'Ternero', sexo: 'Hembra', madre: 'M50' }));
+  const destete = carga('POST', 'pases', { ids: [cria.id], etapa: 'Recría', actualizarTipo: true, caravanas: { [cria.id]: { caravana: '5790', color_caravana: 'Violeta' } } });
+  assert.deepEqual(await subir(madre, cria, destete), [{ ok: true }, { ok: true }, { ok: true }]);
+  const f = (await pedir(`animales/${cria.id}`)).cuerpo;
+  assert.deepEqual([f.caravana, f.color_caravana, f.tipo, f.madre.id], ['5790', 'Violeta', 'Vaquillona', madre.id]);
+});
