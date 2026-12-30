@@ -63,6 +63,8 @@ Los componentes de terceros y sus licencias están en `public/ia/LICENCIAS.txt`.
 
 - El inicio muestra los tres sistemas. Es el mismo animal que los recorre: al pasarlo conserva su ficha, sus padres y sus pesajes, y en "Recorrido" queda la fecha de cada pase.
 - **Pasar varios:** en la lista de un sistema, marcá los animales y elegí el destino. Si hay terneros, puede cambiar el tipo solo: machos a Novillito, hembras a Vaquillona. Para un macho que va a ser toro, destildalo.
+- **Mover varios:** marcá los animales en la lista (el filtro de ubicación y "marcar todos" sirven para un potrero entero) y tocá "Mover de potrero". Si hay madres marcadas, ofrece llevar también a sus terneros al pie.
+- **Modificar varios:** con los animales marcados, "Modificar datos" cambia tipo, raza, colores, padre, fechas u origen de todos juntos. Lo que queda vacío no se toca, y si uno no se puede cambiar, no cambia ninguno.
 - **Destetar:** si el ternero usa la caravana de su madre, al pasarlo a Recría o Engorde el sistema pide la nueva, desde la ficha o al pasar varios. El vínculo con la madre se conserva y el cambio queda en el historial.
 - **Pesar:** en Recría o Engorde, escribí la caravana, Enter, los kilos, Enter. Repetir el pesaje del mismo día lo corrige.
 - **Meta:** los kilos para pasar a engorde o para vender. Con la meta y los pesajes, el sistema estima cuándo llega cada animal.
@@ -129,6 +131,7 @@ Conviene cargar primero las vacas y después los terneros, así se pueden vincul
 - "Vaquillona para el año siguiente" se elige a mano.
 - Al mover un animal se guarda solo la ubicación nueva, no el recorrido.
 - Cada caravana tiene un color, además del número. El número se puede repetir si el color es distinto. Al buscar un número repetido se muestran todos para elegir.
+- "Detalles" es un texto libre de hasta 1000 letras para cada animal. Se ve en la ficha y sale en el Excel.
 - En "Tratamiento especial" se puede escribir el detalle.
 - Al ternero, la vaquillona y el novillito se les pueden cargar el padre (un Toro ya cargado), la fecha de nacimiento y los kilos al nacer. Es todo opcional y se conserva cuando crece.
 - "Dar de baja" pide el motivo: muerte o venta. En una venta, los kilos son obligatorios. El animal sale del stock y su ficha queda en "Bajas", desde donde se puede volver al stock.

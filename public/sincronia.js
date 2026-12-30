@@ -341,6 +341,11 @@ function describir({ metodo, camino, dato }) {
   if (que === 'eventos' && !borrar) return `${[dato.tipo === 'Aborto' ? 'Pérdida de preñez' : dato.tipo, dato.resultado, dato.meses && `${dato.meses} meses`].filter(Boolean).join(', ')}: ${varios(dato.ids)}${fecha(dato.fecha)}`;
   if (que === 'sanidad' && !borrar) return `${[dato.tratamiento, dato.producto, dato.dosis].filter(Boolean).join(', ')}: ${varios(dato.ids)}${fecha(dato.fecha)}`;
   if (que === 'pases') return `Pasar a ${dato.etapa}: ${varios(dato.ids)}`;
+  if (que === 'grupo') {
+    const { campo, potrero, ...datos } = dato.cambios;
+    return campo ? `Mover a ${campo} / ${potrero}: ${varios(dato.ids)}`
+      : `Modificar ${varios(dato.ids)}: ${Object.entries(datos).map(([c, v]) => `${c.replaceAll('_', ' ')} ${v}`).join(', ')}`;
+  }
   if (que === 'potreros') return `${borrar ? 'Quitar' : 'Agregar'} el potrero ${dato.campo} / ${dato.potrero}`;
   if (que === 'metas') return `Meta de ${dato.etapa}: ${dato.kilos || 'ninguna'}${dato.kilos ? ' kg' : ''}`;
   if (que === 'calculadora') return 'Cambiar un dato de la calculadora';

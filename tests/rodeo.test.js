@@ -28,7 +28,7 @@ test('la caravana es única, sin importar espacios ni mayúsculas', () => {
 });
 
 test('solo acepta opciones de las listas y potreros del campo elegido', () => {
-  assert.throws(() => rodeo.crear(vaca('1', { raza: 'Hereford' })), /no es una opción/);
+  assert.throws(() => rodeo.crear(vaca('1', { raza: 'Holando' })), /no es una opción/);
   assert.throws(() => rodeo.crear(vaca('1', { potrero: 'Casa' })), /no es una opción/);
   assert.throws(() => rodeo.crear(vaca('1', { color: '' })), /Falta elegir el color/);
   assert.equal(rodeo.listar().length, 0);
@@ -458,4 +458,46 @@ test('una vaquillona puede tener cría, y ella y el novillito pueden tener madre
   rodeo.editar(cria.id, { caravana: '5', tipo: 'Vaquillona' });
   assert.throws(() => rodeo.editar(joven.id, { madre: '5' }), /propios descendientes/);
   assert.throws(() => rodeo.editar(joven.id, { tipo: 'Novillo' }), /solo puede ser vaca o vaquillona/);
+});
+
+test('mover un grupo: van todos o ninguno, y se cuenta solo a los que cambiaron', () => {
+  const [a, b, c] = ['1', '2', '3'].map((n) => rodeo.crear(vaca(n)));
+  rodeo.editar(c.id, { campo: 'Duraznito', potrero: 'Casa' });
+  const destino = { campo: 'Duraznito', potrero: 'Casa' };
+  assert.deepEqual(rodeo.editarGrupo({ ids: [a.id, b.id, c.id, a.id], cambios: destino }), { cambiados: 2 });
+  assert.ok(rodeo.listar().every((x) => x.campo === 'Duraznito' && x.potrero === 'Casa'));
+  rodeo.darDeBaja(b.id, { motivo: 'Muerte', fecha: hoy() });
+  assert.throws(() => rodeo.editarGrupo({ ids: [a.id, b.id], cambios: { campo: a.campo, potrero: a.potrero } }), /dada de baja/);
+  assert.equal(rodeo.ficha(a.id).campo, 'Duraznito');
+  assert.throws(() => rodeo.editarGrupo({ ids: [a.id], cambios: { campo: 'Montes' } }), /no es una opción/);
+  assert.throws(() => rodeo.editarGrupo({ ids: [], cambios: destino }), /al menos un animal/);
+});
+
+test('modificar un grupo: cambia lo pedido, suma detalles y no toca lo propio de cada uno', () => {
+  const a = rodeo.crear(vaca('1', { detalles: ' Mansa\r\nCuerno roto ' })), b = rodeo.crear(vaca('2'));
+  assert.equal(a.detalles, 'Mansa\nCuerno roto');
+  rodeo.editarGrupo({ ids: [a.id, b.id], cambios: { raza: 'Hereford', origen: '', detalles: 'Lote 5', caravana: '9', etapa: 'Engorde' } });
+  const [x, y] = [rodeo.ficha(a.id), rodeo.ficha(b.id)];
+  assert.deepEqual([x.caravana, x.raza, x.etapa, x.detalles], ['1', 'Hereford', 'Reproducción', 'Mansa\nCuerno roto\nLote 5']);
+  assert.deepEqual([y.caravana, y.raza, y.detalles], ['2', 'Hereford', 'Lote 5']);
+  assert.equal(rodeo.listar().find((z) => z.id === b.id).detalles, 'Lote 5');
+  assert.throws(() => rodeo.editarGrupo({ ids: [a.id], cambios: { raza: '', caravana: '9' } }), /al menos un dato/);
+  assert.throws(() => rodeo.editarGrupo({ ids: [a.id, b.id], cambios: { detalles: 'x'.repeat(985) } }), /ningún animal, por la caravana 1 .*demasiado largos/);
+  assert.equal(rodeo.ficha(b.id).detalles, 'Lote 5');
+});
+
+test('modificar un grupo cuida las caravanas compartidas y los tipos', () => {
+  const rojo = { color_caravana: 'Rojo' };
+  const madre = rodeo.crear(vaca('10', rojo));
+  const cria = rodeo.crear(vaca('10', { ...rojo, tipo: 'Ternero', sexo: 'Hembra', madre: '10' }));
+  // Madre y cría cambian juntas; una sola dejaría a la cría con un número ajeno, y es válido porque ya es otro.
+  assert.deepEqual(rodeo.editarGrupo({ ids: [madre.id, cria.id], cambios: { color_caravana: 'Azul' } }), { cambiados: 2 });
+  assert.equal(rodeo.ficha(cria.id).color_caravana, 'Azul');
+  // Pasar a vaquillona con la caravana de la madre sigue sin poderse.
+  assert.throws(() => rodeo.editarGrupo({ ids: [cria.id], cambios: { tipo: 'Vaquillona' } }), /propia caravana/);
+  assert.equal(rodeo.ficha(cria.id).tipo, 'Ternero');
+  // Dos que quedarían iguales no cambian.
+  const [p, q] = [rodeo.crear(vaca('7', rojo)), rodeo.crear(vaca('7', { color_caravana: 'Verde' }))];
+  assert.throws(() => rodeo.editarGrupo({ ids: [p.id, q.id], cambios: { color_caravana: 'Rosa' } }), /Ya hay un animal/);
+  assert.deepEqual([rodeo.ficha(p.id).color_caravana, rodeo.ficha(q.id).color_caravana], ['Rojo', 'Verde']);
 });

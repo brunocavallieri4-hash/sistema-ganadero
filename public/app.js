@@ -362,7 +362,25 @@ async function verStock(slug) {
     <dialog id="dlg-servicio" aria-labelledby="servicio-titulo"><form class="seccion" style="gap:16px">
       <h2 id="servicio-titulo"></h2>${camposServicio(rodeo)}
       <div class="campo"><label for="s-fecha">Fecha</label><input id="s-fecha" name="fecha" type="date" value="${dentroDe(0)}" max="${dentroDe(0)}" required><small>Con toro a campo, el día que entró al lote.</small></div>
-      ${cajaError}<div class="acciones"><button class="principal">Registrar servicio</button><button type="button" id="servicio-no">Cancelar</button></div></form></dialog>`;
+      ${cajaError}<div class="acciones"><button class="principal">Registrar servicio</button><button type="button" id="servicio-no">Cancelar</button></div></form></dialog>
+    <dialog id="dlg-mover" aria-labelledby="mover-titulo"><form class="seccion" style="gap:16px">
+      <h2 id="mover-titulo"></h2><p id="mover-desde"></p>
+      <div class="campo"><label for="g-ubicacion">Campo y potrero</label><select id="g-ubicacion" name="ubicacion" required>${opcionesUbicacion('', 'Elegir…')}</select></div>
+      <label class="tilde" id="c-al-pie"><input type="checkbox" name="alPie" checked> <span id="al-pie-texto"></span></label>
+      ${cajaError}<div class="acciones"><button class="principal">Mover</button><button type="button" data-cerrar>Cancelar</button></div></form></dialog>
+    <dialog id="dlg-modificar" class="modificar-grupo" aria-labelledby="modificar-titulo"><form class="seccion" style="gap:16px">
+      <h2 id="modificar-titulo"></h2><p>Completá solo lo que quieras cambiar. Se aplica a todos los marcados.</p>
+      <div class="grilla">
+        ${[['tipo', 'Tipo', listas.tipos], ['raza', 'Raza', listas.razas], ['color', 'Color del animal', listas.colores], ['color_caravana', 'Color de la caravana', listas.coloresCaravana]].map(([c, r, l]) =>
+    `<div class="campo"><label for="g-${c}">${r}</label><select id="g-${c}" name="${c}">${opciones(l, null, 'No cambiar')}</select></div>`).join('')}
+        <div class="campo"><label for="g-padre">Caravana del padre</label><input id="g-padre" name="padre" list="g-toros" maxlength="45" autocomplete="off" placeholder="No cambiar">
+          <datalist id="g-toros">${rodeo.filter((t) => t.tipo === 'Toro').map((t) => `<option value="${esc(nombrar(t))}">${esc(t.raza)}</option>`).join('')}</datalist></div>
+        <div class="campo"><label for="g-nacimiento">Fecha de nacimiento</label><input id="g-nacimiento" name="fecha_nacimiento" type="date" max="${dentroDe(0)}"></div>
+        <div class="campo"><label for="g-origen">Origen de compra</label><input id="g-origen" name="origen" maxlength="200" autocomplete="off" placeholder="No cambiar"></div>
+        <div class="campo"><label for="g-compra">Fecha de compra</label><input id="g-compra" name="fecha_compra" type="date" max="${dentroDe(0)}"></div>
+      </div>
+      <div class="campo"><label for="g-detalles">Agregar a los detalles</label><textarea id="g-detalles" name="detalles" rows="2" maxlength="1000"></textarea><small>Se suma a lo que ya tenga anotado cada animal.</small></div>
+      ${cajaError}<div class="acciones"><button class="principal">Guardar cambios</button><button type="button" data-cerrar>Cancelar</button></div></form></dialog>`;
 
   const marcados = new Set();
   let lista = [];
@@ -429,6 +447,49 @@ async function verStock(slug) {
     await verStock(slug);
     avisar(`Servicio registrado en ${num(registrados)} ${animales(registrados)}${salteados.length ? `. ${num(salteados.length)} sin registrar: ${salteados[0]}` : ''}`);
   });
+  // Mover y modificar por grupo.
+  const losMarcados = () => lista.filter((a) => marcados.has(a.id));
+  // Terneros al pie de las madres marcadas, que quedaron sin marcar.
+  const terneroAlPie = () => {
+    const madres = new Set(vientresMarcados().map(nombrar));
+    return rodeo.filter((a) => a.tipo === 'Ternero' && a.etapa === 'Reproducción' && !marcados.has(a.id) && madres.has(a.madre));
+  };
+  const mover = $('#dlg-mover'), modificar = $('#dlg-modificar');
+  for (const d of [mover, modificar]) $('[data-cerrar]', d).onclick = () => d.close();
+  const abrirGrupo = (d) => {
+    $('form', d).reset();
+    $('.error', d).hidden = true;
+    d.showModal();
+  };
+  const abrirMover = () => {
+    const n = marcados.size, crias = terneroAlPie().length;
+    const lugares = losMarcados().map((a) => `${a.campo} / ${a.potrero}`);
+    const desde = [...new Set(lugares)].map((l) => `${l} (${num(lugares.filter((x) => x === l).length)})`);
+    $('#mover-titulo').textContent = `Mover ${num(n)} ${animales(n)}`;
+    $('#mover-desde').textContent = `Hoy: ${desde.join(', ')}.`;
+    $('#c-al-pie').hidden = !crias;
+    $('#al-pie-texto').textContent = crias === 1 ? 'Llevar también al ternero al pie, que no está marcado' : `Llevar también a los ${num(crias)} terneros al pie, que no están marcados`;
+    abrirGrupo(mover);
+  };
+  const abrirModificar = () => {
+    $('#modificar-titulo').textContent = `Modificar ${num(marcados.size)} ${animales(marcados.size)}`;
+    abrirGrupo(modificar);
+  };
+  alEnviar($('form', mover), async (f) => {
+    const cambios = separarUbicacion(f.get('ubicacion'));
+    const ids = [...marcados, ...(f.has('alPie') ? terneroAlPie().map((a) => a.id) : [])];
+    const { cambiados } = await api('grupo', 'POST', { ids, cambios });
+    mover.close();
+    await verStock(slug);
+    avisar(cambiados ? `${num(cambiados)} ${animales(cambiados)} ${cambiados === 1 ? 'pasó' : 'pasaron'} a ${cambios.campo} / ${cambios.potrero}` : 'Ya estaban en ese potrero');
+  });
+  alEnviar($('form', modificar), async (f) => {
+    const cambios = Object.fromEntries([...f].map(([c, v]) => [c, v.trim()]).filter(([, v]) => v));
+    const { cambiados } = await api('grupo', 'POST', { ids: [...marcados], cambios });
+    modificar.close();
+    await verStock(slug);
+    avisar(cambiados ? `${num(cambiados)} ${animales(cambiados)} con los datos nuevos` : 'Ya tenían esos datos');
+  });
   $('#resultado').addEventListener('change', (ev) => {
     if (ev.target.id === 'marcar-todos') {
       marcados.clear();
@@ -468,6 +529,8 @@ async function verStock(slug) {
     });
   }
   $('#resultado').onclick = (ev) => {
+    if (ev.target.id === 'mover-grupo') return abrirMover();
+    if (ev.target.id === 'modificar-grupo') return abrirModificar();
     if (ev.target.id === 'dar-sanidad') {
       $('#sanidad-titulo').textContent = `Sanidad para ${num(marcados.size)} ${animales(marcados.size)}`;
       // Si se llegó desde un aviso, ya se sabe qué se va a aplicar.
@@ -545,6 +608,8 @@ function resultadoStock(lista, etapa) {
         <label for="pase-etapa">Pasar a</label><select id="pase-etapa">${opciones(destinos, sugerida)}</select>
         <label class="tilde" id="c-tipo-pase"><input type="checkbox" id="pase-tipo" checked> Terneros: machos a Novillito, hembras a Vaquillona</label>
         <button class="principal">Pasar</button>
+        <button type="button" id="mover-grupo">Mover de potrero</button>
+        <button type="button" id="modificar-grupo">Modificar datos</button>
         <button type="button" id="dar-sanidad">Registrar sanidad</button>
         <button type="button" id="dar-servicio" hidden>Registrar servicio</button>
       </form>
@@ -743,6 +808,7 @@ function pintarFicha(a) {
         ${dato('Sexo', esc(a.sexo))}
         ${dato('Color', esc(a.color))}
         ${dato('Raza', esc(a.raza))}
+        ${a.detalles ? dato('Detalles', `<span class="detalles">${esc(a.detalles)}</span>`) : ''}
         ${dato('Compra', compra ? esc(compra) : '<span class="tenue">Sin datos de compra</span>')}
         ${a.pases.length ? dato('Recorrido', [a.pases[0].de, ...a.pases.map((p) => `${p.a} (${fecha(p.fecha)})`)].map(esc).join(' → ')) : ''}
         ${dato('Nacimiento', nacimiento ? esc(nacimiento) : sinDato('Sin registrar'))}
@@ -1025,6 +1091,8 @@ async function verFormulario(id, caravana = '') {
         <div class="campo"><label for="ubicacion">Campo y potrero</label><select id="ubicacion" name="ubicacion" required>${opcionesUbicacion(ubicacion, 'Elegir…')}</select></div>
         ${a ? '' : '<div class="campo"><label for="kilos">Kilos hoy (opcional)</label><input id="kilos" name="kilos" type="number" min="5" max="2000" step="0.1" inputmode="decimal"></div>'}
       </div>
+      <div class="campo"><label for="detalles">Detalles (opcional)</label><textarea id="detalles" name="detalles" rows="3" maxlength="1000">${esc(a?.detalles)}</textarea>
+        <small>Señas, carácter o lo que quieras recordar de este animal.</small></div>
       <details class="mas-datos"${v.origen || v.fecha_compra ? ' open' : ''}><summary>Datos de compra (opcional)</summary><div class="grilla">
         <div class="campo"><label for="origen">Origen de compra</label><input id="origen" name="origen" value="${esc(v.origen)}" maxlength="200"></div>
         <div class="campo"><label for="fecha_compra">Fecha de compra</label><input id="fecha_compra" name="fecha_compra" type="date" value="${esc(v.fecha_compra)}" max="${hoy}"></div>
@@ -1059,6 +1127,7 @@ async function verFormulario(id, caravana = '') {
   alEnviar($('form', vista), async (f, boton) => {
     const { ubicacion: u, ...dato } = Object.fromEntries(f);
     Object.assign(dato, separarUbicacion(u));
+    dato.detalles = dato.detalles.replace(/\r\n/g, '\n').trim();
     if (dato.tipo !== 'Ternero') delete dato.sexo;
     for (const [caja, campo] of datosDeCria) if ($(caja).hidden) delete dato[campo];
     // Al editar se manda solo lo que cambió: así no se pisa lo que otro dispositivo haya cambiado mientras tanto.

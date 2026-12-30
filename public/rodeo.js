@@ -17,7 +17,7 @@ export const LISTAS = {
   sexos: ['Hembra', 'Macho'],
   colores: ['Colorado', 'Negro', 'Pampa negro', 'Pampa colorado', 'Charolais'],
   coloresCaravana: ['Amarillo', 'Blanco', 'Naranja', 'Rojo', 'Rosa', 'Verde', 'Celeste', 'Azul', 'Violeta', 'Negro'],
-  razas: ['Bonsmara', 'Limangus', 'Aberdeen Angus', 'Criolla'],
+  razas: ['Bonsmara', 'Limangus', 'Aberdeen Angus', 'Hereford', 'Criolla'],
   problemas: ['Tratamiento especial', 'Desternerada prematura', 'Pérdida de preñez'],
   motivosBaja: ['Muerte', 'Venta'],
   tiposVientre: ['Vaquillona', 'Vaquillona para el año siguiente', 'Vaca', 'Vaca vieja'],
@@ -47,7 +47,10 @@ const DIA = 86400000;
 const CON_DETALLE = 'Tratamiento especial';
 
 const COLUMNAS = ['caravana', 'color_caravana', 'tipo', 'sexo', 'color', 'raza', 'campo', 'potrero', 'origen',
-  'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id', 'etapa'];
+  'fecha_compra', 'fecha_nacimiento', 'peso_nacer', 'madre_id', 'padre_id', 'etapa', 'detalles'];
+// Lo que se puede cambiar a varios juntos. El resto es propio de cada animal.
+const DE_GRUPO = ['campo', 'potrero', 'tipo', 'color', 'raza', 'color_caravana', 'padre', 'fecha_nacimiento', 'origen', 'fecha_compra', 'detalles'];
+const MAX_DETALLES = 1000;
 
 const TABLAS = ['animales', 'problemas', 'potreros', 'pesajes', 'pases', 'eventos', 'sanidad', 'ajustes', 'metas', 'registro'];
 
@@ -70,6 +73,7 @@ const TABLA_ANIMALES = `(
   madre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
   padre_id INTEGER REFERENCES animales(id) ON DELETE SET NULL,
   etapa TEXT NOT NULL DEFAULT 'Reproducción',
+  detalles TEXT NOT NULL DEFAULT '',
   baja_motivo TEXT,
   baja_fecha TEXT,
   baja_kilos REAL
@@ -199,7 +203,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     animales: {
       color_caravana: 'TEXT', padre_id: 'INTEGER REFERENCES animales(id) ON DELETE SET NULL',
       fecha_nacimiento: 'TEXT', peso_nacer: 'REAL', baja_motivo: 'TEXT', baja_fecha: 'TEXT', baja_kilos: 'REAL',
-      etapa: "TEXT NOT NULL DEFAULT 'Reproducción'",
+      etapa: "TEXT NOT NULL DEFAULT 'Reproducción'", detalles: "TEXT NOT NULL DEFAULT ''",
     },
     problemas: { detalle: "TEXT NOT NULL DEFAULT ''" },
   };
@@ -322,7 +326,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
   }
 
   // Valida el animal completo. `previo` es null en un alta.
-  function validar(entrada, previo) {
+  // enGrupo: la caravana repetida se revisa después, cuando ya cambiaron todos.
+  function validar(entrada, previo, enGrupo = false) {
     const dato = { ...(previo ?? {}), ...entrada };
     const a = {};
 
@@ -352,6 +357,8 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
     }
 
     a.origen = texto(dato.origen).slice(0, 200);
+    a.detalles = texto(dato.detalles).replace(/\r\n?/g, '\n');
+    if (a.detalles.length > MAX_DETALLES) throw new ErrorDeDatos(`Los detalles son demasiado largos: entran hasta ${MAX_DETALLES} letras.`);
     a.fecha_compra = texto(dato.fecha_compra) ? validarFecha(dato.fecha_compra, 'La fecha de compra') : null;
 
     a.fecha_nacimiento = texto(dato.fecha_nacimiento) ? validarFecha(dato.fecha_nacimiento, 'La fecha de nacimiento') : null;
@@ -374,7 +381,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
       SELECT 1 FROM antes WHERE id = ?`).get(a.madre_id, a.padre_id, previo.id)) {
       throw new ErrorDeDatos(`La caravana ${a.caravana} no puede ser cría de uno de sus propios descendientes.`);
     }
-    revisarRepetida(a, previo);
+    if (!enGrupo) revisarRepetida(a, previo);
     return a;
   }
 
@@ -733,7 +740,7 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
         activos.get(p.animal_id).push(p);
       }
       return db.prepare(`SELECT a.id, a.caravana, a.tipo, a.sexo, a.color, a.raza, a.campo, a.potrero,
-        a.color_caravana, a.etapa, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer,
+        a.color_caravana, a.etapa, a.origen, a.fecha_compra, a.fecha_nacimiento, a.peso_nacer, a.detalles,
         a.baja_motivo, a.baja_fecha, a.baja_kilos, 
         m.caravana || COALESCE(' (' || m.color_caravana || ')', '') AS madre,
         p.caravana || COALESCE(' (' || p.color_caravana || ')', '') AS padre
@@ -772,6 +779,34 @@ export function crearRodeo(db, antesDeActualizar = () => {}) {
       db.prepare(`UPDATE animales SET ${COLUMNAS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
         .run(...COLUMNAS.map((c) => a[c]), previo.id);
       return ficha(previo.id);
+    },
+
+    // Cambia lo mismo en varios animales: todos o ninguno. Los detalles se agregan a los que ya tenga cada uno.
+    editarGrupo({ ids, cambios }) {
+      if (!Array.isArray(ids) || !ids.length) throw new ErrorDeDatos('Elegí al menos un animal.');
+      const pedidos = Object.entries(cambios ?? {}).filter(([c, v]) => DE_GRUPO.includes(c) && texto(v));
+      if (!pedidos.length) throw new ErrorDeDatos('Elegí al menos un dato para cambiar.');
+      const { detalles, ...iguales } = Object.fromEntries(pedidos);
+      const unicos = [...new Set(ids)];
+      return junto(() => {
+        const conNombre = (previo, accion) => {
+          try { return accion(); } catch (e) {
+            if (!(e instanceof ErrorDeDatos) || unicos.length === 1) throw e;
+            throw new ErrorDeDatos(`No se cambió ningún animal, por la caravana ${nombrar(previo)}: ${e.message}`, e.estado);
+          }
+        };
+        const previos = unicos.map((id) => enStock(id));
+        let cambiados = 0;
+        for (const previo of previos) {
+          const a = conNombre(previo, () => validar({ ...iguales,
+            ...(detalles && { detalles: [previo.detalles, texto(detalles)].filter(Boolean).join('\n') }) }, previo, true));
+          if (COLUMNAS.every((c) => a[c] === previo[c])) continue;
+          db.prepare(`UPDATE animales SET ${COLUMNAS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...COLUMNAS.map((c) => a[c]), previo.id);
+          cambiados += 1;
+        }
+        if (iguales.tipo || iguales.color_caravana) for (const previo of previos) conNombre(previo, () => revisarRepetida(porId(previo.id), previo));
+        return { cambiados };
+      });
     },
 
     darDeBaja(id, { motivo, fecha, kilos }) {

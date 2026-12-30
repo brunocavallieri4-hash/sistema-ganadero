@@ -13,6 +13,7 @@ const RUTAS = [
   ['POST', /^\/api\/eventos$/, (rodeo, _, dato) => rodeo.registrarEvento(dato), CON_DATOS],
   ['DELETE', /^\/api\/eventos\/(\d+)$/, (rodeo, id) => rodeo.quitarEvento(id)],
   ['POST', /^\/api\/pases$/, (rodeo, _, dato) => rodeo.pasar(dato), CON_DATOS],
+  ['POST', /^\/api\/grupo$/, (rodeo, _, dato) => rodeo.editarGrupo(dato), CON_DATOS],
   ['POST', /^\/api\/animales\/(\d+)\/pesajes$/, (rodeo, id, dato) => rodeo.pesar(id, dato), CON_DATOS],
   ['DELETE', /^\/api\/pesajes\/(\d+)$/, (rodeo, id) => rodeo.quitarPesaje(id)],
   ['POST', /^\/api\/potreros$/, (rodeo, _, dato) => rodeo.agregarPotrero(dato), CON_DATOS],
@@ -94,6 +95,12 @@ function describir(rodeo, metodo, camino, d) {
     const nuevas = Object.entries(d.caravanas ?? {}).filter(([, c]) => c?.caravana)
       .map(([id, c]) => `${rodeo.caravanaDe(n(id))} ahora es ${String(c.caravana).replace(/\s+/g, '').toUpperCase()} (${c.color_caravana})`);
     return { que: `Pasó a ${d.etapa}${plural(a.cuantos)}${nuevas.length ? `. Caravana nueva: ${nuevas.join(', ')}` : ''}`, ...a };
+  }
+  if (camino === 'grupo') {
+    const a = deAnimales(d.ids), { campo, potrero, ...datos } = d.cambios ?? {};
+    const que = [campo && `Movió${plural(a.cuantos)} a ${campo} / ${potrero}`,
+      Object.keys(datos).length && `Modificó${plural(a.cuantos)}: ${Object.entries(datos).map(([c, v]) => `${c.replaceAll('_', ' ')} ${String(v).slice(0, 80)}`).join(', ')}`];
+    return { que: que.filter(Boolean).join('. '), ...a };
   }
   if (camino === 'potreros') return { que: `${metodo === 'DELETE' ? 'Quitó' : 'Agregó'} el potrero ${d.campo} / ${d.potrero}` };
   if (camino === 'metas') return { que: `Cambió la meta de ${d.etapa}${d.kilos ? `: ${d.kilos} kg` : ' (la quitó)'}` };

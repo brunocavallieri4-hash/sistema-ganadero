@@ -535,3 +535,15 @@ dialog.caravanas-nuevas { width: min(560px, calc(100vw - 32px)); max-width: none
 .caravanas-nuevas form { display: grid; gap: 16px; }
 .caravanas-nuevas fieldset { border: 1px solid var(--linea-fuerte); border-radius: var(--radio); padding: 12px 14px; margin: 0; min-width: 0; }
 .caravanas-nuevas legend { font-weight: 600; padding: 0 6px; }
+
+.detalles { white-space: pre-line; overflow-wrap: anywhere; }
+dialog.modificar-grupo { width: min(640px, calc(100vw - 32px)); max-width: none; }
+.rapidas button { white-space: normal; line-height: 1.2; min-width: 0; }
+@media (max-width: 700px) {
+  /* Que se siga viendo la lista mientras se marca. */
+  .seleccion { padding: 10px 12px; gap: 8px; display: grid; grid-template-columns: 1fr 1fr; }
+  .seleccion label[for] { justify-self: end; }
+  .seleccion .tilde { order: 1; grid-column: 1 / -1; min-height: 0; font-size: .9rem; }
+  .seleccion button[type="button"] { order: 2; }
+  .seleccion button, .seleccion select { min-height: 42px; padding: 6px 8px; font-size: .95rem; min-width: 0; width: 100%; }
+}

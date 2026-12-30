@@ -110,3 +110,15 @@ test('un ternero nacido y destetado sin señal sube con su caravana nueva y su m
   const f = (await pedir(`animales/${cria.id}`)).cuerpo;
   assert.deepEqual([f.caravana, f.color_caravana, f.tipo, f.madre.id], ['5790', 'Violeta', 'Vaquillona', madre.id]);
 });
+
+test('mover y modificar por grupo sin señal se sube y queda en el historial', async () => {
+  const x = carga('POST', 'animales', vaca('G1')), y = carga('POST', 'animales', vaca('G2', { detalles: 'Mansa' }));
+  const ids = [x.id, y.id];
+  const mover = carga('POST', 'grupo', { ids, cambios: { campo: 'Duraznito', potrero: 'Casa' } });
+  assert.deepEqual(await subir(x, y, mover, mover, carga('POST', 'grupo', { ids, cambios: { raza: 'Hereford', detalles: 'Lote 5' } })), Array(5).fill({ ok: true }));
+  const f = (await pedir(`animales/${y.id}`)).cuerpo;
+  assert.deepEqual([f.campo, f.raza, f.detalles], ['Duraznito', 'Hereford', 'Mansa\nLote 5']);
+  const notas = (await pedir('historial')).cuerpo.map((h) => h.que);
+  assert.ok(notas.includes('Movió a 2 animales a Duraznito / Casa'));
+  assert.ok(notas.includes('Modificó a 2 animales: raza Hereford, detalles Lote 5'));
+});
